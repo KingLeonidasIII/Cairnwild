@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { mesh, type Geometry } from './engine/mesher.ts';
 import { drawAtlas } from './engine/textures.ts';
 import { collides, EYE, step, type Player } from './game/player.ts';
-import { createWorld } from './game/world.ts';
+import { createWorld, raycast } from './game/world.ts';
+import { chunkLight } from './engine/light.ts';
+import { createHud } from './ui/hud.ts';
+import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
 import { CHUNK, HEIGHT } from '../../shared/src/worldgen.ts';
 
 const RADIUS = 4; // chunks drawn in each direction
@@ -16,7 +19,8 @@ scene.fog = new THREE.Fog('#9fc4c9', RADIUS * CHUNK * 0.6, RADIUS * CHUNK);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 200);
 camera.rotation.order = 'YXZ';
 
-const map = new THREE.CanvasTexture(drawAtlas());
+const atlas = drawAtlas();
+const map = new THREE.CanvasTexture(atlas);
 map.magFilter = map.minFilter = THREE.NearestFilter;
 map.generateMipmaps = false;
 map.colorSpace = THREE.SRGBColorSpace;
@@ -40,7 +44,23 @@ const offsets: [number, number][] = [];
 for (let x = -RADIUS; x <= RADIUS; x++) for (let z = -RADIUS; z <= RADIUS; z++) offsets.push([x, z]);
 offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 
-/** Builds at most one missing chunk per call, nearest first, so frames stay smooth. */
+function build(x: number, z: number) {
+  const key = `${x},${z}`;
+  const old = drawn.get(key);
+  if (old) {
+    old.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
+    scene.remove(old);
+  }
+  const { solid, clear } = mesh((i, y, k) => world.get(x * CHUNK + i, y, z * CHUNK + k), CHUNK, HEIGHT, CHUNK, chunkLight(world, x, z));
+  const group = new THREE.Group();
+  group.position.set(x * CHUNK, 0, z * CHUNK);
+  group.add(toMesh(solid, solidMaterial), toMesh(clear, clearMaterial));
+  scene.add(group);
+  drawn.set(key, group);
+}
+
+const dirty = new Set<string>();
+/** Builds at most one chunk per call, so frames stay smooth. */
 function stream(px: number, pz: number) {
   const cx = Math.floor(px / CHUNK), cz = Math.floor(pz / CHUNK);
   for (const [key, group] of drawn) {
@@ -49,16 +69,18 @@ function stream(px: number, pz: number) {
     group.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
     scene.remove(group);
     drawn.delete(key);
+    dirty.delete(key);
+  }
+  const [changed] = dirty;
+  if (changed) {
+    dirty.delete(changed);
+    const [x, z] = changed.split(',').map(Number);
+    build(x, z);
+    return;
   }
   const next = offsets.find(([x, z]) => !drawn.has(`${cx + x},${cz + z}`));
   if (!next) return;
-  const x = cx + next[0], z = cz + next[1];
-  const { solid, clear } = mesh((i, y, k) => world.get(x * CHUNK + i, y, z * CHUNK + k), CHUNK, HEIGHT, CHUNK);
-  const group = new THREE.Group();
-  group.position.set(x * CHUNK, 0, z * CHUNK);
-  group.add(toMesh(solid, solidMaterial), toMesh(clear, clearMaterial));
-  scene.add(group);
-  drawn.set(`${x},${z}`, group);
+  build(cx + next[0], cz + next[1]);
   world.prune(cx, cz, RADIUS + 2);
 }
 
@@ -76,11 +98,70 @@ let stick: { id: number; x: number; y: number; dx: number; dy: number } | null =
 let look: { id: number; x: number; y: number } | null = null;
 let jumpHeld = false;
 
+const hud = createHud(atlas, () => { if (running) capture(); });
+const touch = matchMedia('(any-pointer: coarse)').matches;
+const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)),
+  new THREE.LineBasicMaterial({ color: '#17262b' }));
+scene.add(outline);
+
+function target() {
+  const d = camera.getWorldDirection(new THREE.Vector3());
+  return raycast(world.get, [camera.position.x, camera.position.y, camera.position.z], [d.x, d.y, d.z]);
+}
+/** Redraws the edited chunk at once and its neighbours over the next frames. */
+function changed(x: number, z: number) {
+  const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  const local = [x - cx * CHUNK, z - cz * CHUNK];
+  let around = local.some((v) => v === 0 || v === CHUNK - 1);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+    around ||= world.lights(cx + dx, cz + dz).length > 0;
+  build(cx, cz);
+  if (around)
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
+      if ((dx || dz) && drawn.has(`${cx + dx},${cz + dz}`)) dirty.add(`${cx + dx},${cz + dz}`);
+}
+function breakBlock() {
+  const hit = target();
+  if (!hit || hit.cell[1] < 1) return;
+  const [x, y, z] = hit.cell;
+  hud.collect(world.get(x, y, z));
+  world.set(x, y, z, 0);
+  // plants cannot float
+  const above = world.get(x, y + 1, z);
+  if (BLOCKS[above].shape === 'cross') {
+    hud.collect(above);
+    world.set(x, y + 1, z, 0);
+  }
+  changed(x, z);
+}
+function placeBlock() {
+  const hit = target(), id = hud.held();
+  if (!hit || !id) return;
+  // placing on a plant replaces it
+  const cell = BLOCKS[world.get(...hit.cell)].shape === 'cross' ? hit.cell : hit.before;
+  if (!cell) return;
+  const [x, y, z] = cell;
+  if (y < 1 || y >= HEIGHT) return;
+  if (BLOCKS[id].shape === 'cross' && !isOpaqueCube(world.get(x, y - 1, z))) return;
+  const previous = world.get(x, y, z);
+  world.set(x, y, z, id);
+  if (collides(world.get, player.x, player.y, player.z)) return world.set(x, y, z, previous);
+  hud.used(id);
+  changed(x, z);
+}
+function openBag() {
+  hud.toggle();
+  keys.clear();
+  if (hud.open) document.exitPointerLock?.();
+}
+
 function setRunning(on: boolean) {
   running = on;
   menu.hidden = on;
   pauseButton.hidden = !on;
-  jumpButton.hidden = !on || !matchMedia('(any-pointer: coarse)').matches;
+  bagButton.hidden = !on;
+  jumpButton.hidden = !on || !touch;
+  hud.show(on, touch);
   keys.clear();
   stick = look = null;
   jumpHeld = false;
@@ -96,14 +177,37 @@ function turn(dx: number, dy: number, speed: number) {
 
 menu.addEventListener('click', () => { setRunning(true); capture(); });
 pauseButton.addEventListener('click', () => { document.exitPointerLock?.(); setRunning(false); });
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) setRunning(false); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !hud.open) setRunning(false); });
 addEventListener('keydown', (e) => {
-  if (e.code === 'Escape') setRunning(false);
-  else if (running) { keys.add(e.code); e.preventDefault(); }
+  if (e.code === 'Escape') return hud.open ? hud.toggle(false) : setRunning(false);
+  if (!running || e.target instanceof HTMLInputElement) return;
+  e.preventDefault();
+  if (e.code === 'KeyE') return openBag();
+  if (hud.open) return;
+  if (e.code === 'KeyQ') breakBlock();
+  else if (e.code === 'KeyR') placeBlock();
+  else if (/^Digit[1-9]$/.test(e.code)) hud.select(Number(e.code.slice(5)) - 1);
+  else keys.add(e.code);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', (e) => { if (document.pointerLockElement) turn(e.movementX, e.movementY, 0.0025); });
+
+addEventListener('wheel', (e) => { if (running && !hud.open) hud.select(hud.selected + Math.sign(e.deltaY)); });
+addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('mousedown', (e) => {
+  if (!document.pointerLockElement) return;
+  if (e.button === 0) breakBlock();
+  if (e.button === 2) placeBlock();
+});
+document.getElementById('break')!.addEventListener('pointerdown', breakBlock);
+document.getElementById('place')!.addEventListener('pointerdown', placeBlock);
+const bagButton = document.createElement('button');
+bagButton.textContent = 'Blocks';
+bagButton.style.cssText = 'top:12px;left:12px;padding:8px 14px';
+bagButton.hidden = true;
+document.body.append(bagButton);
+bagButton.addEventListener('click', openBag);
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!running || document.pointerLockElement) return;
@@ -144,7 +248,7 @@ renderer.setAnimationLoop((now: number) => {
   const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
   last = now;
   const axis = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
-  if (running) {
+  if (running && !hud.open) {
     const push = stick ? Math.hypot(stick.dx, stick.dy) : 0;
     const moving = push > 0.25;
     step(player, {
@@ -158,5 +262,8 @@ renderer.setAnimationLoop((now: number) => {
   stream(player.x, player.z);
   camera.position.set(player.x, player.y + EYE, player.z);
   camera.rotation.set(pitch, yaw, 0);
+  const aim = running ? target() : null;
+  outline.visible = !!aim;
+  if (aim) outline.position.set(aim.cell[0] + 0.5, aim.cell[1] + 0.5, aim.cell[2] + 0.5);
   renderer.render(scene, camera);
 });
