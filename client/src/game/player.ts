@@ -1,4 +1,4 @@
-import { solidHeight } from '../../../shared/src/blocks.ts';
+import { BLOCKS, solidHeight } from '../../../shared/src/blocks.ts';
 
 export type GetBlock = (x: number, y: number, z: number) => number;
 export interface Player { x: number; y: number; z: number; vy: number; onGround: boolean }
@@ -19,12 +19,14 @@ export function collides(get: GetBlock, x: number, y: number, z: number): boolea
 
 export function step(p: Player, input: Input, dt: number, get: GetBlock): void {
   const len = Math.hypot(input.forward, input.right) || 1;
-  const speed = input.sprint ? 7 : 4.5;
+  const wet = BLOCKS[get(Math.floor(p.x), Math.floor(p.y + 0.4), Math.floor(p.z))].shape === 'liquid';
+  const speed = (input.sprint ? 7 : 4.5) * (wet ? 0.6 : 1);
   const sin = Math.sin(input.yaw), cos = Math.cos(input.yaw);
   const dx = ((-sin * input.forward + cos * input.right) / len) * speed * dt;
   const dz = ((-cos * input.forward - sin * input.right) / len) * speed * dt;
   if (input.jump && p.onGround) p.vy = 8.4;
-  p.vy = Math.max(p.vy - 26 * dt, -40);
+  p.vy = Math.max(p.vy - (wet ? 8 : 26) * dt, wet ? -3 : -40);
+  if (wet && input.jump) p.vy = 4; // swim up, with enough push to climb out
 
   for (const [axis, amount] of [['x', dx], ['z', dz]] as const) {
     const next = { x: p.x, y: p.y, z: p.z };
