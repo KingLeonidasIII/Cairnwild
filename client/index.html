@@ -1,15 +1,22 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Cairnwild</title>
 <style>
   body { margin: 0; overflow: hidden; font: 16px/1.5 system-ui, sans-serif; }
-  canvas { display: block; }
+  canvas { display: block; touch-action: none; }
+  body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  button { position: fixed; border: 0; border-radius: 12px; background: #17262b99; color: #f3e3bd; font: inherit; touch-action: none; }
+  button[hidden] { display: none; }
+  #jump { right: 32px; bottom: 48px; width: 88px; height: 88px; border-radius: 50%; }
+  #pause { top: 12px; right: 12px; padding: 8px 14px; }
   #menu { position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
           background: #17262bcc; color: #f3e3bd; cursor: pointer; }
   #menu[hidden] { display: none; }
   #dot { position: fixed; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px; background: #fff; mix-blend-mode: difference; }
 </style>
 <div id="dot"></div>
-<div id="menu"><h1>Cairnwild</h1><p>Click to explore. WASD to move, Space to jump, Shift to sprint, Esc to pause.</p></div>
+<button id="jump" hidden>Jump</button>
+<button id="pause" hidden>Menu</button>
+<div id="menu"><h1>Cairnwild</h1><p>Click or tap to explore.<br>Keyboard: WASD to move, Space to jump, Shift to sprint. Drag to look.<br>Touch: drag on the left to move, on the right to look.</p></div>
 <script type="module" src="/src/main.ts"></script>
