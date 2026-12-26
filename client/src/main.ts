@@ -35,17 +35,69 @@ const player: Player = { x: 24, y: 4, z: 42, vy: 0, onGround: true };
 let yaw = 0, pitch = 0;
 const keys = new Set<string>();
 const menu = document.getElementById('menu')!;
-const playing = () => document.pointerLockElement === renderer.domElement;
+const jumpButton = document.getElementById('jump')!;
+const pauseButton = document.getElementById('pause')!;
+const canvas = renderer.domElement;
+let running = false;
+let stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
+let look: { id: number; x: number; y: number } | null = null;
+let jumpHeld = false;
 
-menu.addEventListener('click', () => renderer.domElement.requestPointerLock());
-document.addEventListener('pointerlockchange', () => { menu.hidden = playing(); keys.clear(); });
-addEventListener('keydown', (e) => { keys.add(e.code); if (playing()) e.preventDefault(); });
-addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('mousemove', (e) => {
-  if (!playing()) return;
-  yaw -= e.movementX * 0.0025;
-  pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * 0.0025));
+function setRunning(on: boolean) {
+  running = on;
+  menu.hidden = on;
+  pauseButton.hidden = !on;
+  jumpButton.hidden = !on || !matchMedia('(any-pointer: coarse)').matches;
+  keys.clear();
+  stick = look = null;
+  jumpHeld = false;
+}
+// Mouse capture is optional: iPad Safari has none, so the game starts without it.
+function capture() {
+  try { Promise.resolve(canvas.requestPointerLock?.()).catch(() => {}); } catch {}
+}
+function turn(dx: number, dy: number, speed: number) {
+  yaw -= dx * speed;
+  pitch = Math.max(-1.55, Math.min(1.55, pitch - dy * speed));
+}
+
+menu.addEventListener('click', () => { setRunning(true); capture(); });
+pauseButton.addEventListener('click', () => { document.exitPointerLock?.(); setRunning(false); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) setRunning(false); });
+addEventListener('keydown', (e) => {
+  if (e.code === 'Escape') setRunning(false);
+  else if (running) { keys.add(e.code); e.preventDefault(); }
 });
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+addEventListener('mousemove', (e) => { if (document.pointerLockElement) turn(e.movementX, e.movementY, 0.0025); });
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!running || document.pointerLockElement) return;
+  canvas.setPointerCapture(e.pointerId);
+  if (e.pointerType === 'touch' && e.clientX < innerWidth / 2)
+    stick ??= { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+  else look ??= { id: e.pointerId, x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (stick?.id === e.pointerId) {
+    stick.dx = (e.clientX - stick.x) / 50;
+    stick.dy = (e.clientY - stick.y) / 50;
+  } else if (look?.id === e.pointerId) {
+    turn(e.clientX - look.x, e.clientY - look.y, 0.006);
+    look.x = e.clientX;
+    look.y = e.clientY;
+  }
+});
+for (const type of ['pointerup', 'pointercancel'] as const)
+  canvas.addEventListener(type, (e) => {
+    if (stick?.id === e.pointerId) stick = null;
+    if (look?.id === e.pointerId) look = null;
+  });
+jumpButton.addEventListener('pointerdown', (e) => { jumpButton.setPointerCapture(e.pointerId); jumpHeld = true; });
+for (const type of ['pointerup', 'pointercancel'] as const)
+  jumpButton.addEventListener(type, () => { jumpHeld = false; });
+
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
@@ -59,9 +111,17 @@ renderer.setAnimationLoop((now: number) => {
   const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
   last = now;
   const axis = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
-  if (playing())
-    step(player, { forward: axis('KeyW', 'KeyS'), right: axis('KeyD', 'KeyA'), jump: keys.has('Space'),
-      sprint: keys.has('ShiftLeft') || keys.has('ShiftRight'), yaw }, dt, world.get);
+  if (running) {
+    const push = stick ? Math.hypot(stick.dx, stick.dy) : 0;
+    const moving = push > 0.25;
+    step(player, {
+      forward: axis('KeyW', 'KeyS') || (moving ? -stick!.dy : 0),
+      right: axis('KeyD', 'KeyA') || (moving ? stick!.dx : 0),
+      jump: keys.has('Space') || jumpHeld,
+      sprint: keys.has('ShiftLeft') || keys.has('ShiftRight') || push > 1.6,
+      yaw,
+    }, dt, world.get);
+  }
   camera.position.set(player.x, player.y + EYE, player.z);
   camera.rotation.set(pitch, yaw, 0);
   renderer.render(scene, camera);
