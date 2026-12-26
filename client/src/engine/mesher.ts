@@ -59,7 +59,9 @@ function occlusion(get: GetBlock, at: number[], d: number[], corners: number[][]
   });
 }
 
-export function mesh(get: GetBlock, sx: number, sy: number, sz: number) {
+export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: GetBlock) {
+  // vertex colours are linear, so square the level to keep the steps even on screen
+  const lit = (x: number, y: number, z: number) => (light ? light(x, y, z) ** 2 : 1);
   const empty = (): Geometry => ({ positions: [], uvs: [], colors: [], indices: [] });
   const solid = empty(), clear = empty();
   for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
@@ -68,8 +70,8 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number) {
     if (b.shape === 'air') continue;
     if (b.shape === 'cross') {
       for (const c of CROSS) {
-        quad(solid, id, [x, y, z], c, 1, 1, true);
-        quad(solid, id, [x, y, z], [c[1], c[0], c[3], c[2]], 1, 1, true);
+        quad(solid, id, [x, y, z], c, 1, b.light ? 1 : lit(x, y, z), true);
+        quad(solid, id, [x, y, z], [c[1], c[0], c[3], c[2]], 1, b.light ? 1 : lit(x, y, z), true);
       }
       continue;
     }
@@ -79,7 +81,7 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number) {
       const slabTop = b.shape === 'slab' && d[1] === 1;
       if (!slabTop && (isOpaqueCube(n) || (seeThrough && n === id))) continue;
       quad(seeThrough ? clear : solid, tileFor(id, d[1]), [x, y, z], corners, b.shape === 'slab' ? 0.5 : 1,
-        b.light ? 1 : shade, d[1] === 0,
+        b.light ? 1 : shade * (slabTop ? lit(x, y, z) : lit(x + d[0], y + d[1], z + d[2])), d[1] === 0,
         b.shape === 'cube' && !b.light && !seeThrough ? occlusion(get, [x, y, z], d, corners) : undefined);
     }
   }
