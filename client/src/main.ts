@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { mesh, type Geometry } from './engine/mesher.ts';
 import { drawAtlas } from './engine/textures.ts';
-import { EYE, step, type Player } from './game/player.ts';
-import { createTestWorld, SX, SY, SZ } from './game/testworld.ts';
+import { collides, EYE, step, type Player } from './game/player.ts';
+import { createWorld } from './game/world.ts';
+import { CHUNK, HEIGHT } from '../../shared/src/worldgen.ts';
+
+const RADIUS = 4; // chunks drawn in each direction
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#9fc4c9');
-scene.fog = new THREE.Fog('#9fc4c9', 30, 80);
+scene.fog = new THREE.Fog('#9fc4c9', RADIUS * CHUNK * 0.6, RADIUS * CHUNK);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 200);
 camera.rotation.order = 'YXZ';
 
@@ -18,20 +21,50 @@ map.magFilter = map.minFilter = THREE.NearestFilter;
 map.generateMipmaps = false;
 map.colorSpace = THREE.SRGBColorSpace;
 
-function add(g: Geometry, material: THREE.Material) {
+const solidMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.5 });
+const clearMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false });
+const seed = Number(new URLSearchParams(location.search).get('seed')) || 1234;
+const world = createWorld(seed);
+
+function toMesh(g: Geometry, material: THREE.Material) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(g.positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uvs, 2));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(g.colors, 3));
   geo.setIndex(g.indices);
-  scene.add(new THREE.Mesh(geo, material));
+  return new THREE.Mesh(geo, material);
 }
-const world = createTestWorld();
-const { solid, clear } = mesh(world.get, SX, SY, SZ);
-add(solid, new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.5 }));
-add(clear, new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false }));
 
-const player: Player = { x: 24, y: 4, z: 42, vy: 0, onGround: true };
+const drawn = new Map<string, THREE.Group>();
+const offsets: [number, number][] = [];
+for (let x = -RADIUS; x <= RADIUS; x++) for (let z = -RADIUS; z <= RADIUS; z++) offsets.push([x, z]);
+offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+
+/** Builds at most one missing chunk per call, nearest first, so frames stay smooth. */
+function stream(px: number, pz: number) {
+  const cx = Math.floor(px / CHUNK), cz = Math.floor(pz / CHUNK);
+  for (const [key, group] of drawn) {
+    const [x, z] = key.split(',').map(Number);
+    if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= RADIUS + 1) continue;
+    group.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
+    scene.remove(group);
+    drawn.delete(key);
+  }
+  const next = offsets.find(([x, z]) => !drawn.has(`${cx + x},${cz + z}`));
+  if (!next) return;
+  const x = cx + next[0], z = cz + next[1];
+  const { solid, clear } = mesh((i, y, k) => world.get(x * CHUNK + i, y, z * CHUNK + k), CHUNK, HEIGHT, CHUNK);
+  const group = new THREE.Group();
+  group.position.set(x * CHUNK, 0, z * CHUNK);
+  group.add(toMesh(solid, solidMaterial), toMesh(clear, clearMaterial));
+  scene.add(group);
+  drawn.set(`${x},${z}`, group);
+  world.prune(cx, cz, RADIUS + 2);
+}
+
+const player: Player = { ...world.spawn(), vy: 0, onGround: false };
+while (collides(world.get, player.x, player.y, player.z)) player.y++;
+for (let i = 0; i < 9; i++) stream(player.x, player.z);
 let yaw = 0, pitch = 0;
 const keys = new Set<string>();
 const menu = document.getElementById('menu')!;
@@ -122,6 +155,7 @@ renderer.setAnimationLoop((now: number) => {
       yaw,
     }, dt, world.get);
   }
+  stream(player.x, player.z);
   camera.position.set(player.x, player.y + EYE, player.z);
   camera.rotation.set(pitch, yaw, 0);
   renderer.render(scene, camera);
