@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cairnwild</title>
+<style>
+  body { margin: 0; overflow: hidden; font: 16px/1.5 system-ui, sans-serif; }
+  canvas { display: block; }
+  #menu { position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
+          background: #17262bcc; color: #f3e3bd; cursor: pointer; }
+  #menu[hidden] { display: none; }
+  #dot { position: fixed; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px; background: #fff; mix-blend-mode: difference; }
+</style>
+<div id="dot"></div>
+<div id="menu"><h1>Cairnwild</h1><p>Click to explore. WASD to move, Space to jump, Shift to sprint, Esc to pause.</p></div>
+<script type="module" src="/src/main.ts"></script>
