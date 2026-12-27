@@ -1,4 +1,5 @@
 import { BLOCKS, blockId } from '../../../shared/src/blocks.ts';
+import { RECIPES, canCraft, craft, type Save } from '../../../shared/src/rules.ts';
 import { ATLAS_COLS } from '../engine/mesher.ts';
 
 const CSS = `
@@ -34,7 +35,7 @@ export function createHud(atlas: HTMLCanvasElement, onClose: () => void) {
   document.body.insertAdjacentHTML('beforeend', `<div id="bar" hidden></div>
     <button class="act" id="break" hidden>Break</button><button class="act" id="place" hidden>Place</button>
     <div id="bag" hidden><input id="find" placeholder="Search blocks"><button class="tool" id="mode"></button>
-    <button class="tool" id="close">Close</button><div id="grid"></div></div>`);
+    <button class="tool" id="close">Close</button><div id="grid"></div><h3>Crafting (Survival)</h3><div id="craft"></div></div>`);
   const el = (name: string) => document.getElementById(name)!;
   const bar = el('bar'), bag = el('bag'), grid = el('grid'), find = el('find') as HTMLInputElement;
 
@@ -44,6 +45,7 @@ export function createHud(atlas: HTMLCanvasElement, onClose: () => void) {
     const wanted = find.value.toLowerCase();
     grid.innerHTML = items.filter((b) => b.name.includes(wanted) && (creative || counts.get(b.id)))
       .map((b) => `<button data-id="${b.id}" title="${b.name}">${tile(b.id)}</button>`).join('') || 'Nothing here yet.';
+    el('craft').innerHTML = RECIPES.map((r, i) => `<button class="tool" data-r="${i}" ${!creative && canCraft(counts, r) ? '' : 'disabled style="opacity:.4"'}>${r.count} ${BLOCKS[r.out].name} ← ${r.needs.map(([id, n]) => `${n} ${BLOCKS[id].name}`).join(' + ')}</button>`).join('');
     el('mode').textContent = creative ? 'Creative: every block' : 'Survival: collected only';
   }
   const select = (i: number) => { selected = (i + 9) % 9; draw(); };
@@ -61,12 +63,28 @@ export function createHud(atlas: HTMLCanvasElement, onClose: () => void) {
     if (b) { slots[selected] = Number(b.dataset.id); draw(); }
   });
   find.addEventListener('input', draw);
+  el('craft').addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    const r = RECIPES[Number(b.dataset.r)];
+    if (craft(counts, r) && !slots.includes(r.out)) slots[selected] = r.out;
+    draw();
+  });
   el('mode').addEventListener('click', () => { creative = !creative; draw(); });
   el('close').addEventListener('click', () => toggle(false));
   draw();
 
   return {
     select, toggle,
+    get creative() { return creative; },
+    state: (): Save['inventory'] => ({ counts: [...counts], slots: [...slots], selected, creative }),
+    restore(v: Save['inventory']) {
+      counts.clear();
+      v.counts.forEach(([id, n]) => counts.set(id, n));
+      slots.splice(0, 9, ...v.slots);
+      ({ selected, creative } = v);
+      draw();
+    },
     get selected() { return selected; },
     get open() { return !bag.hidden; },
     /** The block to place, or 0 if there is none to use. */
