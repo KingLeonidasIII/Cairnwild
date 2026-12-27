@@ -68,6 +68,8 @@ vec4 finish(vec3 c, float a) {
 }`;
 
 const VERTEX = `
+uniform vec4 uWater;
+uniform float uTime;
 attribute vec3 color;
 varying vec2 vUv;
 varying vec3 vLight, vWorld;
@@ -75,6 +77,11 @@ void main() {
   vUv = uv;
   vLight = color;
   vec4 world = modelMatrix * vec4(position, 1.0);
+  // water really rises and falls; it only dips below its block, so no gaps open above the shore
+  if (uv.x > uWater.x && uv.x < uWater.z && uv.y > uWater.y && uv.y < uWater.w) {
+    float swell = sin(world.x * 1.1 + uTime * 1.6) + sin(world.z * 0.8 - uTime * 1.3) + sin((world.x + world.z) * 2.1 + uTime * 2.4) * 0.5;
+    world.y -= (swell + 2.5) * 0.035;
+  }
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
 }`;
@@ -119,12 +126,17 @@ void main() {
   if (water && n.y > 0.5) {
     vec2 p = vWorld.xz;
     float t = uTime;
-    n = normalize(vec3(
-      (vnoise(p * 0.9 + t * 0.6) - 0.5) * 0.16 + (vnoise(p * 2.7 - t) - 0.5) * 0.08, 1.0,
-      (vnoise(p * 0.9 - t * 0.5 + 17.0) - 0.5) * 0.16 + (vnoise(p * 2.7 + t + 5.0) - 0.5) * 0.08));
+    // slopes of several wave trains running in different directions, plus small chop
+    vec2 slope = vec2(0.0);
+    slope += vec2(0.89, 0.45) * cos(dot(p, vec2(0.89, 0.45)) * 1.3 + t * 1.7) * 0.11;
+    slope += vec2(-0.35, 0.94) * cos(dot(p, vec2(-0.35, 0.94)) * 2.1 + t * 2.2) * 0.08;
+    slope += vec2(0.6, -0.8) * cos(dot(p, vec2(0.6, -0.8)) * 3.7 + t * 3.1) * 0.05;
+    slope += (vec2(vnoise(p * 2.7 - t), vnoise(p * 2.7 + t + 5.0)) - 0.5) * 0.22;
+    n = normalize(vec3(-slope.x, 1.0, -slope.y));
     float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 4.0);
     vec2 screen = gl_FragCoord.xy / uRes;
-    vec3 mirror = pow(texture2D(uReflection, vec2(screen.x, 1.0 - screen.y) + n.xz * 0.04).rgb, vec3(2.2));
+    vec2 wobble = clamp(vec2(screen.x, 1.0 - screen.y) + n.xz * 0.11, 0.002, 0.998);
+    vec3 mirror = pow(texture2D(uReflection, wobble).rgb, vec3(2.2));
     vec3 deep = vec3(0.015, 0.09, 0.14) * (uAmbient * 2.0 + uLightColor * 0.4);
     c = mix(deep, mirror, clamp(fresnel * 1.5 + 0.1, 0.0, 1.0));
     c += uLightColor * pow(max(dot(reflect(-V, n), uLightDir), 0.0), 250.0) * 6.0 * sunlight(vec3(0, 1, 0));
