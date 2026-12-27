@@ -410,7 +410,8 @@ renderer.setAnimationLoop((now: number) => {
   outline.visible = !!aim;
   if (aim) outline.position.set(aim.cell[0] + 0.5, aim.cell[1] + 0.5, aim.cell[2] + 0.5);
   hearts.textContent = hud.creative || !running ? '' : '◆'.repeat(Math.ceil(health / 2)) + '◇'.repeat(10 - Math.ceil(health / 2));
-  lighting.render(camera, time, now / 1000);
+  const eye = world.get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z));
+  lighting.render(camera, time, now / 1000, BLOCKS[eye].shape === 'liquid');
 });
 }
 start();

@@ -8,21 +8,53 @@ const SHADOW = 2048, AREA = 48, WATER_Y = SEA + 1;
 // shared GLSL: noise, the sky (also used for fog and reflections) and tone mapping
 const COMMON = `
 uniform vec3 uSun, uLightDir, uLightColor, uZenith, uHorizon, uAmbient;
-uniform float uTime, uNight;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+uniform float uTime, uNight, uUnder;
+float hash3(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1137, 0.0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float hash(vec2 p) { return hash3(vec3(p, p.x * 0.37 + 11.0)); }
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
+// one star at a random spot in a few of the cells of a 3D grid, so no rows appear
+float stars(vec3 d, float scale, float rare) {
+  vec3 cell = floor(d * scale);
+  float r = hash3(cell + 7.0);
+  if (r < rare) return 0.0;
+  vec3 at = cell + 0.2 + 0.6 * vec3(hash3(cell + 1.3), hash3(cell + 4.7), hash3(cell + 9.1));
+  float twinkle = 0.8 + 0.2 * sin(uTime * (1.0 + 3.0 * hash3(cell)) + r * 90.0);
+  return smoothstep(0.22, 0.02, length(d * scale - at)) * twinkle * (0.3 + 0.7 * hash3(cell + 2.9));
+}
+vec3 waterFog() { return vec3(0.02, 0.16, 0.26) * (uAmbient * 1.8 + uLightColor * 0.4 + 0.08); }
 vec3 sky(vec3 d) {
+  if (uUnder > 0.5) return waterFog() * (1.0 + max(d.y, 0.0) * 1.5);
   vec3 c = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.55));
   float s = max(dot(d, uSun), 0.0);
   c += vec3(1.0, 0.6, 0.25) * pow(s, 8.0) * 0.35 * (1.0 - uNight);
-  c += vec3(12.0, 9.0, 5.0) * smoothstep(0.9993, 0.9996, s);
-  c += vec3(1.2, 1.35, 1.6) * smoothstep(0.9994, 0.9996, dot(d, -uSun));
+  // sun: a hot core that fades into a flickering corona
+  float far = length(d - uSun);
+  c += vec3(12.0, 9.5, 6.0) * smoothstep(0.036, 0.022, far);
+  c += vec3(2.2, 1.3, 0.5) * exp(-far * 38.0) * (0.85 + 0.3 * vnoise(d.xy * 90.0 + uTime * 0.4));
+  // moon: a lit ball with dark patches, craters and a shadowed side
+  vec3 m = -uSun;
+  vec3 right = normalize(cross(m, vec3(0.0, 0.0, 1.0))), up = cross(right, m);
+  vec2 q = vec2(dot(d - m, right), dot(d - m, up)) / 0.035;
+  float disc = step(dot(d, m), 0.0) > 0.5 ? 0.0 : smoothstep(1.0, 0.93, length(q));
+  if (disc > 0.0) {
+    vec3 ball = vec3(q, sqrt(max(1.0 - dot(q, q), 0.0)));
+    float shade = smoothstep(-0.15, 0.55, dot(ball, normalize(vec3(0.65, 0.25, 0.7))));
+    float seas = smoothstep(0.35, 0.7, vnoise(q * 2.2 + 3.0));
+    float craters = vnoise(q * 7.0) * 0.5 + vnoise(q * 15.0) * 0.5;
+    vec3 rock = vec3(1.25, 1.3, 1.4) * (1.0 - seas * 0.4) * (0.7 + craters * 0.6);
+    c = mix(c, rock * shade + c * 0.4, disc);
+  }
+  c += vec3(0.25, 0.32, 0.5) * exp(-length(d - m) * 30.0) * uNight;
   if (d.y > 0.0) {
-    c += uNight * step(0.997, hash(floor(d.xz / (d.y + 0.3) * 180.0))) * 0.6;
+    c += uNight * (stars(d, 90.0, 0.93) + stars(d, 190.0, 0.95) * 0.5) * (1.0 - disc) * smoothstep(0.0, 0.15, d.y);
     vec2 p = d.xz / (d.y + 0.12) * 1.6 + vec2(uTime * 0.006, 0.0);
     float n = vnoise(p) * 0.55 + vnoise(p * 2.3) * 0.3 + vnoise(p * 5.1) * 0.15;
     vec3 cloud = uAmbient * 1.3 + uLightColor * 0.35;
@@ -98,8 +130,15 @@ void main() {
     c += uLightColor * pow(max(dot(reflect(-V, n), uLightDir), 0.0), 250.0) * 6.0 * sunlight(vec3(0, 1, 0));
     alpha = mix(0.6, 0.97, fresnel);
   }
-  float fog = smoothstep(uFar * 0.5, uFar, dist);
-  c = mix(c, sky(normalize(vec3(-V.x, 0.03, -V.z))), fog);
+  if (uUnder > 0.5) {
+    // rippling light on surfaces, blue absorption and short visibility
+    float ripple = vnoise(vWorld.xz * 1.4 + uTime * 0.7) - vnoise(vWorld.xz * 1.4 - uTime * 0.5 + 9.0);
+    c *= 1.0 + pow(max(1.0 - abs(ripple) * 3.0, 0.0), 6.0) * 0.8 * vLight.r;
+    c = mix(c * vec3(0.45, 0.8, 1.0), waterFog(), 1.0 - exp(-dist * 0.11));
+  } else {
+    float fog = smoothstep(uFar * 0.5, uFar, dist);
+    c = mix(c, sky(normalize(vec3(-V.x, 0.03, -V.z))), fog);
+  }
   gl_FragColor = finish(c, alpha);
 }`;
 
@@ -114,7 +153,7 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     uWater: { value: new THREE.Vector4(col / ATLAS_COLS, 1 - (row + 1) / ATLAS_ROWS, (col + 1) / ATLAS_COLS, 1 - row / ATLAS_ROWS) },
     uSun: { value: new THREE.Vector3() }, uLightDir: { value: new THREE.Vector3() },
     uLightColor: color(), uZenith: color(), uHorizon: color(), uAmbient: color(),
-    uTime: { value: 0 }, uNight: { value: 0 }, uFar: { value: far }, uClipY: { value: -1000 },
+    uTime: { value: 0 }, uUnder: { value: 0 }, uNight: { value: 0 }, uFar: { value: far }, uClipY: { value: -1000 },
   };
   const material = (options: object) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: TERRAIN, ...options });
   const solid = material({});
@@ -143,7 +182,8 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     out.set(night).lerp(new THREE.Color(dusk), THREE.MathUtils.smoothstep(height, -0.2, 0.05)).lerp(new THREE.Color(noon), day);
   };
 
-  function render(camera: THREE.PerspectiveCamera, time: number, seconds: number) {
+  function render(camera: THREE.PerspectiveCamera, time: number, seconds: number, under: boolean) {
+    uniforms.uUnder.value = under ? 1 : 0;
     const angle = time * Math.PI * 2;
     const sun = uniforms.uSun.value.set(Math.cos(angle), Math.sin(angle), 0.35).normalize();
     const night = sun.y < 0;
@@ -172,7 +212,7 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
 
     renderer.getDrawingBufferSize(size);
     uniforms.uRes.value.copy(size);
-    if (camera.position.y > WATER_Y) {
+    if (camera.position.y > WATER_Y && !under) {
       const w = Math.floor(size.x / 2), h = Math.floor(size.y / 2);
       if (reflection.width !== w || reflection.height !== h) reflection.setSize(w, h);
       mirror.position.set(camera.position.x, 2 * WATER_Y - camera.position.y, camera.position.z);

@@ -31,3 +31,14 @@ test('a lone cube has six faces and touching cubes hide two', () => {
   const two = mesh((x, y, z) => (x >= 0 && x < 2 && y === 0 && z === 0 ? 1 : 0), 2, 1, 1);
   assert.equal(two.solid.indices.length, 60);
 });
+test('a swimmer can climb onto a bank one block above the water', () => {
+  const water = blockId('water');
+  const get = (_x: number, y: number, z: number) => (y < 0 || (z < 0 && y < 4) ? blockId('slate') : y < 3 ? water : 0);
+  const p: Player = { x: 0.5, y: 2, z: 1, vy: 0, onGround: false };
+  let out = false;
+  for (let i = 0; i < 180; i++) {
+    step(p, { ...still, forward: 1, jump: true }, 1 / 60, get);
+    out ||= p.z < -0.3 && p.y >= 4;
+  }
+  assert.ok(out);
+});

@@ -115,7 +115,8 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: 
       }
       continue;
     }
-    const seeThrough = b.shape === 'liquid' || b.pattern === 'glass';
+    // lamps look like glass but are solid, or you would see one through another
+    const seeThrough = b.shape === 'liquid' || (b.pattern === 'glass' && !b.light);
     const liquid = b.shape === 'liquid';
     const covered = liquid && BLOCKS[get(x, y + 1, z)].shape === 'liquid';
     for (const [d, shade, corners] of FACES) {
@@ -132,6 +133,11 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: 
         }
       }
       if (hidden) continue;
+      // the water surface also needs an underside, seen when diving
+      if (liquid && d[1] === 1) {
+        const h = Array.isArray(tall) ? [...tall].reverse() : tall;
+        quad(clear, tileFor(id, 1), [x, y, z], [...corners].reverse(), h, 1, false, lit(x, y + 1, z));
+      }
       quad(seeThrough ? clear : solid, tileFor(id, d[1]), [x, y, z], corners, tall,
         b.light ? 1 : shade, d[1] === 0,
         b.light ? [1, 1] : slabTop ? lit(x, y, z)

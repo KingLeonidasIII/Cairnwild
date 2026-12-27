@@ -26,7 +26,13 @@ export function step(p: Player, input: Input, dt: number, get: GetBlock): void {
   const dz = ((-cos * input.forward - sin * input.right) / len) * speed * dt;
   if (input.jump && p.onGround) p.vy = 8.4;
   p.vy = Math.max(p.vy - (wet ? 8 : 26) * dt, wet ? -3 : -40);
-  if (wet && input.jump) p.vy = 4; // swim up, with enough push to climb out
+  if (wet && input.jump) {
+    p.vy = 4; // swim up
+    // against a ledge with room on top: kick hard enough to clear one block
+    const moving = input.forward || input.right;
+    const ax = p.x + (dx / (speed * dt)) * 0.4, az = p.z + (dz / (speed * dt)) * 0.4;
+    if (moving && collides(get, ax, p.y, az) && !collides(get, ax, Math.floor(p.y) + 2, az)) p.vy = 9;
+  }
 
   for (const [axis, amount] of [['x', dx], ['z', dz]] as const) {
     const next = { x: p.x, y: p.y, z: p.z };
