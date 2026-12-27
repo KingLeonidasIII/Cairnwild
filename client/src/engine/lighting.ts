@@ -182,7 +182,13 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     out.set(night).lerp(new THREE.Color(dusk), THREE.MathUtils.smoothstep(height, -0.2, 0.05)).lerp(new THREE.Color(noon), day);
   };
 
-  function render(camera: THREE.PerspectiveCamera, time: number, seconds: number, under: boolean) {
+  const tint = new THREE.Color('#b9d3ea'), goal = new THREE.Color();
+  let haze = 0;
+  function render(camera: THREE.PerspectiveCamera, time: number, seconds: number, under: boolean, mood: [string, number]) {
+    // ease toward the biome's mood, so crossing a border is never a jump
+    tint.lerp(goal.set(mood[0]), 0.015);
+    haze += (mood[1] - haze) * 0.015;
+    uniforms.uFar.value = far * (1 - haze);
     uniforms.uUnder.value = under ? 1 : 0;
     const angle = time * Math.PI * 2;
     const sun = uniforms.uSun.value.set(Math.cos(angle), Math.sin(angle), 0.35).normalize();
@@ -194,6 +200,10 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     blend(uniforms.uZenith.value, '#050a18', '#3b5f96', '#4f8fd8', sun.y);
     blend(uniforms.uHorizon.value, '#0d1830', '#e79a6b', '#b9d3ea', sun.y);
     blend(uniforms.uAmbient.value, '#1a2744', '#6a6a88', '#9db6d8', sun.y);
+    const shade = tint.clone().multiplyScalar(uniforms.uHorizon.value.g * 1.2);
+    uniforms.uHorizon.value.lerp(shade, 0.6);
+    uniforms.uZenith.value.lerp(shade, haze * 0.7);
+    uniforms.uAmbient.value.lerp(shade, 0.2);
     uniforms.uNight.value = 1 - THREE.MathUtils.smoothstep(sun.y, -0.15, 0.1);
     uniforms.uTime.value = seconds;
     camera.layers.enable(1);

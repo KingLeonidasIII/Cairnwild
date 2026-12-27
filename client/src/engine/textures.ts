@@ -36,7 +36,7 @@ function cobble(x: number, y: number, seed: number): number {
 
 function plant(b: Block, x: number, y: number): Px {
   const hole: Px = [b.color, 0, 0], green = '#5b9447';
-  if (b.name === 'tuftgrass' || b.name === 'reeds') {
+  if (b.name.endsWith('grass') || b.name === 'reeds') {
     const reeds = b.name === 'reeds';
     for (const base of [2, 5, 8, 11, 13]) {
       const top = (reeds ? 1 : 6) + Math.floor(hash(base, 1, b.id) * 5);
@@ -44,6 +44,11 @@ function plant(b: Block, x: number, y: number): Px {
       if (x === base + lean && y >= top)
         return [reeds && y < top + 3 ? '#8a5a36' : b.color, y < 9 ? 1 : y < 13 ? 0 : -1, 1];
     }
+    return hole;
+  }
+  if (b.name.endsWith('crystal')) {
+    for (const [cx, top, w] of [[4, 7, 2], [8, 2, 2.6], [12, 9, 1.6]])
+      if (y >= top && Math.abs(x - cx) <= Math.min(w, (y - top) * 0.7)) return [b.color, x < cx ? 2 : 0, 1];
     return hole;
   }
   if (b.name === 'glowcap') {

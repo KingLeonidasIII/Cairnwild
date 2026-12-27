@@ -7,6 +7,7 @@ const recipe = (out: string, count: number, ...needs: [string, number][]): Recip
 export const RECIPES: Recipe[] = [
   ...['amber', 'silverbark', 'darkpine'].flatMap((t) =>
     [recipe(`${t} planks`, 4, [`${t} trunk`, 1]), recipe(`${t} slab`, 6, [`${t} planks`, 3])]),
+  ...['willow', 'blossom', 'jungle', 'thorn', 'charred'].map((t) => recipe('amber planks', 3, [`${t} trunk`, 1])),
   recipe('slate slab', 6, ['slate', 3]), recipe('slate brick', 4, ['slate', 4]),
   recipe('slate brick slab', 6, ['slate brick', 3]), recipe('sandstone', 1, ['pale sand', 4]),
   recipe('sandstone slab', 6, ['sandstone', 3]), recipe('clay brick', 1, ['clay', 2]),

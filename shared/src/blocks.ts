@@ -39,6 +39,17 @@ add('slab', 'planks', 'amber slab:#b9783f,silverbark slab:#d5c9ab,darkpine slab:
 add('liquid', 'noise', 'water:#3d7fc4');
 add('liquid', 'noise', [1, 2, 3, 4, 5, 6].map((n) => `flow ${n}:#3d7fc4`).join(','));
 
+add('cube', 'noise', 'marsh turf:#5f7048,vale turf:#8fbc62,jungle turf:#2f8a3a,savanna turf:#c2ac54');
+add('cube', 'noise', 'ash:#57535a,cinder rock:#2b2529,peat:#46382a,ice:#a9d3ee,red clay:#a84f38,ochre clay:#c98a3f,cream clay:#dcc29a');
+add('cube', 'noise', 'magma rock:#e8622a', 10);
+for (const [tree, bark, leaf] of [['willow', '#6b6248', '#7f9a55'], ['blossom', '#6a4048', '#f0a6c4'], ['jungle', '#5d4a2c', '#1f7d35'], ['thorn', '#8a6b52', '#8f9a3c']]) {
+  add('cube', 'bark', `${tree} trunk:${bark}`);
+  add('cube', 'leaf', `${tree} leaves:${leaf}`);
+}
+add('cube', 'bark', 'charred trunk:#2a2224,cactus:#4f8a4c');
+add('cross', 'plant', 'dune grass:#c9b36a,dry grass:#9a7446,fern grass:#3f9a48,marsh orchid:#8fd0e8,petal bloom:#ff8fbe,ember poppy:#ff6a3a');
+add('cross', 'plant', 'frost crystal:#bfe9ff,rose crystal:#ff9fd8', 11);
+
 export const blockId = (name: string): number => {
   const b = BLOCKS.find((b) => b.name === name);
   if (!b) throw new Error(`unknown block ${name}`);

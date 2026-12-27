@@ -8,7 +8,8 @@ import { createPhysics } from '../../shared/src/physics.ts';
 import { chunkLight } from './engine/light.ts';
 import { createHud } from './ui/hud.ts';
 import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
-import { CHUNK, HEIGHT } from '../../shared/src/worldgen.ts';
+import { MOODS, createAmbience } from './audio/ambience.ts';
+import { CHUNK, HEIGHT, column } from '../../shared/src/worldgen.ts';
 
 import { DAY_SECONDS, MAX_HEALTH, fallDamage, type Save } from '../../shared/src/rules.ts';
 import { connect, createCompany, roomMenu } from './net/remote.ts';
@@ -247,7 +248,8 @@ function turn(dx: number, dy: number, speed: number) {
   pitch = Math.max(-1.55, Math.min(1.55, pitch - dy * speed));
 }
 
-menu.addEventListener('click', () => { setRunning(true); capture(); });
+const ambience = createAmbience();
+menu.addEventListener('click', () => { ambience.start(); setRunning(true); capture(); });
 pauseButton.addEventListener('click', () => { document.exitPointerLock?.(); setRunning(false); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !hud.open) setRunning(false); });
 addEventListener('keydown', (e) => {
@@ -411,7 +413,10 @@ renderer.setAnimationLoop((now: number) => {
   if (aim) outline.position.set(aim.cell[0] + 0.5, aim.cell[1] + 0.5, aim.cell[2] + 0.5);
   hearts.textContent = hud.creative || !running ? '' : '◆'.repeat(Math.ceil(health / 2)) + '◇'.repeat(10 - Math.ceil(health / 2));
   const eye = world.get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z));
-  lighting.render(camera, time, now / 1000, BLOCKS[eye].shape === 'liquid');
+  const { region } = column(seed, Math.floor(player.x), Math.floor(player.z));
+  const under = BLOCKS[eye].shape === 'liquid';
+  ambience.update(region, under, running);
+  lighting.render(camera, time, now / 1000, under, [MOODS[region][0], MOODS[region][1]]);
 });
 }
 start();
