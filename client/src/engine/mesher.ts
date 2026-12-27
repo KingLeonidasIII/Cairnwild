@@ -9,6 +9,7 @@ export const ATLAS_ROWS = Math.ceil(TILES / ATLAS_COLS);
 const LOAM = BLOCKS.findIndex((b) => b.name === 'loam');
 
 export function tileFor(id: number, dy: number): number {
+  if (BLOCKS[id].shape === 'liquid') return BLOCKS.findIndex((b) => b.name === 'water');
   const i = EXTRA.indexOf(id);
   if (i < 0) return id;
   if (BLOCKS[id].name.endsWith('trunk')) return dy ? BLOCKS.length + i : id;
@@ -97,11 +98,19 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: 
       continue;
     }
     const seeThrough = b.shape === 'liquid' || b.pattern === 'glass';
+    // flowing water gets lower the further it has run
+    const depth = (i: number, above: number) => (BLOCKS[above].shape === 'liquid' ? 1 : 1 - (Number(BLOCKS[i].name.slice(5)) || 0) * 0.13);
+    const tall = b.shape === 'slab' ? 0.5 : b.shape === 'liquid' ? depth(id, get(x, y + 1, z)) : 1;
     for (const [d, shade, corners] of FACES) {
       const n = get(x + d[0], y + d[1], z + d[2]);
       const slabTop = b.shape === 'slab' && d[1] === 1;
-      if (!slabTop && (isOpaqueCube(n) || (seeThrough && n === id))) continue;
-      quad(seeThrough ? clear : solid, tileFor(id, d[1]), [x, y, z], corners, b.shape === 'slab' ? 0.5 : 1,
+      let hidden = !slabTop && (isOpaqueCube(n) || (seeThrough && n === id));
+      if (b.shape === 'liquid') {
+        if (BLOCKS[n].shape === 'liquid') hidden = d[1] !== 0 || depth(n, get(x + d[0], y + 1, z + d[2])) >= tall;
+        else if (d[1] === 1 && tall < 1) hidden = false;
+      }
+      if (hidden) continue;
+      quad(seeThrough ? clear : solid, tileFor(id, d[1]), [x, y, z], corners, tall,
         b.light ? 1 : shade, d[1] === 0,
         b.light ? [1, 1] : slabTop ? lit(x, y, z)
           : b.shape === 'cube' && !seeThrough ? smooth(get, lit, [x, y, z], d, corners) : lit(x + d[0], y + d[1], z + d[2]),

@@ -4,6 +4,7 @@ import { drawAtlas } from './engine/textures.ts';
 import { collides, EYE, step, type Player } from './game/player.ts';
 import { createWorld, raycast } from './game/world.ts';
 import { createLighting } from './engine/lighting.ts';
+import { createPhysics } from '../../shared/src/physics.ts';
 import { chunkLight } from './engine/light.ts';
 import { createHud } from './ui/hud.ts';
 import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
@@ -141,6 +142,19 @@ function changed(x: number, z: number) {
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++)
       if ((dx || dz) && drawn.has(`${cx + dx},${cz + dz}`)) dirty.add(`${cx + dx},${cz + dz}`);
 }
+/** Marks a chunk for redrawing later, plus its neighbour when the cell is on the border. */
+function touched(x: number, z: number) {
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const key = `${Math.floor((x + dx) / CHUNK)},${Math.floor((z + dz) / CHUNK)}`;
+    if (drawn.has(key)) dirty.add(key);
+  }
+}
+// in a room the server runs the physics
+const physics = room ? null : createPhysics(world.get, (x, y, z, id) => {
+  world.set(x, y, z, id);
+  touched(x, z);
+});
+let physicsWait = 0;
 function breakBlock() {
   const hit = target();
   if (!hit || hit.cell[1] < 1) return;
@@ -154,6 +168,8 @@ function breakBlock() {
     hud.collect(above);
     world.set(x, y + 1, z, 0);
   }
+  physics?.wake(x, y, z);
+  physics?.wake(x, y + 1, z);
   changed(x, z);
 }
 function placeBlock() {
@@ -169,6 +185,7 @@ function placeBlock() {
   world.set(x, y, z, id);
   if (collides(world.get, player.x, player.y, player.z)) return world.set(x, y, z, previous);
   hud.used(id);
+  physics?.wake(x, y, z);
   room?.send({ t: 'set', x, y, z, id });
   changed(x, z);
 }
@@ -292,7 +309,7 @@ if (room) {
   room.listen((msg) => {
     if (msg.t === 'set') {
       world.set(msg.x, msg.y, msg.z, msg.id);
-      if (drawn.has(`${Math.floor(msg.x / CHUNK)},${Math.floor(msg.z / CHUNK)}`)) changed(msg.x, msg.z);
+      touched(msg.x, msg.z);
     } else if (msg.t === 'inv') hud.restore({ ...hud.state(), counts: msg.counts });
     else company(msg);
   });
@@ -345,6 +362,8 @@ renderer.setAnimationLoop((now: number) => {
       yaw,
     }, dt, world.get);
     updateHealth(dt);
+    physicsWait += dt;
+    if (physicsWait > 0.3) { physicsWait = 0; physics?.tick(); }
     time = (time + dt / DAY_SECONDS) % 1;
     sinceSave += dt;
     if (sinceSave > 10) { sinceSave = 0; autosave(); }

@@ -1,5 +1,6 @@
 import { BLOCKS, isOpaqueCube, solidHeight } from '../../shared/src/blocks.ts';
 import { DAY_SECONDS, RECIPES, craft, type Save } from '../../shared/src/rules.ts';
+import { createPhysics } from '../../shared/src/physics.ts';
 import { createWorld } from '../../client/src/game/world.ts';
 
 export const MAX_PLAYERS = 8, IDLE_MS = 10 * 60_000;
@@ -16,6 +17,10 @@ export function createRoom(code: string, seed: number, save: Save | null, now = 
   const started = now() - (save?.time ?? 0.1) * DAY_SECONDS * 1000;
   const members = new Set<Member>();
   let nextId = 1;
+  const physics = createPhysics(world.get, (x, y, z, id) => {
+    world.set(x, y, z, id);
+    all({ t: 'set', x, y, z, id });
+  });
   const all = (msg: object, except?: Member) => members.forEach((m) => { if (m !== except) m.send(msg); });
   const roster = () => all({ t: 'players', list: [...members].map((m) => [m.id, m.name]) });
 
@@ -54,10 +59,12 @@ export function createRoom(code: string, seed: number, save: Save | null, now = 
     }
     world.set(x, y, z, id);
     all({ t: 'set', x, y, z, id }, me);
+    physics.wake(x, y, z);
     const above = world.get(x, y + 1, z);
     if (!id && BLOCKS[above].shape === 'cross') {
       give(above);
       world.set(x, y + 1, z, 0);
+      physics.wake(x, y + 1, z);
       all({ t: 'set', x, y: y + 1, z, id: 0 });
     }
     return true;
@@ -95,6 +102,7 @@ export function createRoom(code: string, seed: number, save: Save | null, now = 
 
   return {
     join, handle, members, get: world.get,
+    tick() { if (members.size && physics.busy) physics.tick(); },
     leave(me: Member) { members.delete(me); roster(); },
   };
 }

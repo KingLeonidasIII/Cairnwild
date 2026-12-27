@@ -37,6 +37,7 @@ add('slab', 'brick', 'slate brick slab:#666d7c');
 add('slab', 'noise', 'sandstone slab:#c2a46f');
 add('slab', 'planks', 'amber slab:#b9783f,silverbark slab:#d5c9ab,darkpine slab:#6f4a3c');
 add('liquid', 'noise', 'water:#3d7fc4');
+add('liquid', 'noise', [1, 2, 3, 4, 5, 6].map((n) => `flow ${n}:#3d7fc4`).join(','));
 
 export const blockId = (name: string): number => {
   const b = BLOCKS.find((b) => b.name === name);

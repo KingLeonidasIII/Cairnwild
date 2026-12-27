@@ -46,10 +46,12 @@ export function createWorld(seed: number) {
     if (y < 1 || y >= HEIGHT) return;
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), key = `${cx},${cz}`;
     const c = chunk(cx, cz), i = index(x - cx * CHUNK, y, z - cz * CHUNK);
+    const glows = BLOCKS[id].light || BLOCKS[c.data[i]].light;
     c.data[i] = id;
     if (!edits.has(key)) edits.set(key, new Map());
     edits.get(key)!.set(i, id);
-    c.lights = findLights(cx, cz, c.data);
+    // a new array tells the lighting cache that this chunk changed
+    c.lights = glows ? findLights(cx, cz, c.data) : c.lights.slice();
   }
   /** First dry column walking east from the origin. */
   function spawn() {

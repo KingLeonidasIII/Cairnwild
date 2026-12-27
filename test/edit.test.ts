@@ -21,3 +21,8 @@ test('a lantern lights a shaded spot', () => {
   world.set(4, 80, 5, blockId('lantern'));
   assert.ok(chunkLight(world, 0, 0)(5, 80, 5) > dark);
 });
+test('leaves leave no baked shadow underneath', () => {
+  const world = createWorld(1);
+  for (let x = 2; x < 9; x++) for (let z = 2; z < 9; z++) world.set(x, 90, z, blockId('amber leaves'));
+  assert.equal(chunkLight(world, 0, 0).sky(5, 89, 5), 1);
+});

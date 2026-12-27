@@ -7,8 +7,8 @@ import { step, type Player } from '../client/src/game/player.ts';
 const still = { forward: 0, right: 0, jump: false, sprint: false, yaw: 0 };
 const floor = (_x: number, y: number) => (y < 0 ? blockId('slate') : 0);
 
-test('registry has 45 blocks plus air and water, with unique names', () => {
-  assert.equal(BLOCKS.length, 47);
+test('registry has 45 blocks plus air, water and flows, with unique names', () => {
+  assert.equal(BLOCKS.length, 53);
   assert.equal(new Set(BLOCKS.map((b) => b.name)).size, BLOCKS.length);
 });
 test('gravity lands the player on the floor', () => {

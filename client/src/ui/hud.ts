@@ -19,7 +19,7 @@ const CSS = `
 
 export function createHud(atlas: HTMLCanvasElement, onClose: () => void) {
   const water = blockId('water');
-  const items = BLOCKS.filter((b) => b.id && b.id !== water);
+  const items = BLOCKS.filter((b) => b.id && b.shape !== 'liquid');
   const icons = items.map((b) => {
     const c = document.createElement('canvas');
     c.width = c.height = 16;
