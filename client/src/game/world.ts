@@ -63,7 +63,17 @@ export function createWorld(seed: number) {
     while (y > 0 && !isOpaqueCube(get(x, y, z))) y--;
     return y;
   }
-  return { get, set, spawn, prune, top, lights: (cx: number, cz: number) => chunk(cx, cz).lights };
+  const save = () => Object.fromEntries([...edits].map(([key, m]) => [key, [...m].flat()]));
+  /** Call before any chunk is used. */
+  function load(saved: Record<string, number[]>) {
+    for (const [key, list] of Object.entries(saved)) {
+      const m = new Map<number, number>();
+      for (let i = 0; i < list.length; i += 2) m.set(list[i], list[i + 1]);
+      edits.set(key, m);
+    }
+    chunks.clear();
+  }
+  return { save, load, get, set, spawn, prune, top, lights: (cx: number, cz: number) => chunk(cx, cz).lights };
 }
 export type World = ReturnType<typeof createWorld>;
 
