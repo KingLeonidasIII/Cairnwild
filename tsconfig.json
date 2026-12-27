@@ -5,5 +5,5 @@
     "allowImportingTsExtensions": true, "verbatimModuleSyntax": true, "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["shared", "client/src", "test"]
+  "include": ["shared", "client/src", "server/src", "test"]
 }
