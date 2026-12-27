@@ -8,6 +8,13 @@ import { createHud } from './ui/hud.ts';
 import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
 import { CHUNK, HEIGHT } from '../../shared/src/worldgen.ts';
 
+import { DAY_SECONDS, MAX_HEALTH, daylight, fallDamage, type Save } from '../../shared/src/rules.ts';
+import { readSave, saveMenu, writeSave } from './storage/saves.ts';
+
+async function start() {
+// a damaged or blocked save must not stop the game; autosave stays off so it is not overwritten
+let canSave = true;
+const saved = await readSave().catch(() => { canSave = false; return null; });
 const RADIUS = 4; // chunks drawn in each direction
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -27,8 +34,16 @@ map.colorSpace = THREE.SRGBColorSpace;
 
 const solidMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.5 });
 const clearMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false });
-const seed = Number(new URLSearchParams(location.search).get('seed')) || 1234;
+const seed = saved?.seed ?? (Number(new URLSearchParams(location.search).get('seed')) || 1234);
 const world = createWorld(seed);
+if (saved) world.load(saved.edits);
+const day = { value: 1 };
+for (const m of [solidMaterial, clearMaterial])
+  m.onBeforeCompile = (shader: { uniforms: Record<string, unknown>; fragmentShader: string }) => {
+    shader.uniforms.uDay = day;
+    shader.fragmentShader = 'uniform float uDay;\n' + shader.fragmentShader.replace('#include <color_fragment>',
+      'diffuseColor.rgb *= max(vColor.r * uDay, vColor.g);');
+  };
 
 function toMesh(g: Geometry, material: THREE.Material) {
   const geo = new THREE.BufferGeometry();
@@ -86,6 +101,7 @@ function stream(px: number, pz: number) {
 
 const player: Player = { ...world.spawn(), vy: 0, onGround: false };
 while (collides(world.get, player.x, player.y, player.z)) player.y++;
+if (saved) Object.assign(player, { x: saved.player.x, y: saved.player.y, z: saved.player.z });
 for (let i = 0; i < 9; i++) stream(player.x, player.z);
 let yaw = 0, pitch = 0;
 const keys = new Set<string>();
@@ -243,6 +259,44 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+if (saved) {
+  ({ yaw, pitch } = saved.player);
+  hud.restore(saved.inventory);
+}
+let health = saved?.player.health ?? MAX_HEALTH;
+let time = saved?.time ?? 0.1;
+let peak = player.y, rest = 0, sinceSave = 0;
+const hearts = document.createElement('div');
+hearts.style.cssText = 'position:fixed;bottom:60px;left:50%;transform:translateX(-50%);color:#ff6f61;text-shadow:0 1px 2px #000;pointer-events:none;white-space:nowrap';
+document.body.append(hearts);
+
+const current = (): Save => ({
+  v: 1, seed, time, edits: world.save(), inventory: hud.state(),
+  player: { x: player.x, y: player.y, z: player.z, yaw, pitch, health },
+});
+const autosave = () => { if (canSave) writeSave(current()).catch(() => {}); };
+saveMenu(menu, current, () => { canSave = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
+pauseButton.addEventListener('click', autosave);
+
+/** Fall damage, slow healing and respawning. */
+function updateHealth(dt: number) {
+  const wet = BLOCKS[world.get(Math.floor(player.x), Math.floor(player.y + 0.4), Math.floor(player.z))].shape === 'liquid';
+  if (player.onGround && !hud.creative) {
+    const hurt = fallDamage(peak - player.y);
+    if (hurt) { health -= hurt; rest = 0; }
+  }
+  peak = player.onGround || wet || hud.creative ? player.y : Math.max(peak, player.y);
+  rest += dt;
+  if (health < MAX_HEALTH && rest > 6) { health++; rest = 4; }
+  if (health <= 0) {
+    Object.assign(player, world.spawn(), { vy: 0 });
+    while (collides(world.get, player.x, player.y, player.z)) player.y++;
+    peak = player.y;
+    health = MAX_HEALTH;
+  }
+}
+
 let last = performance.now();
 renderer.setAnimationLoop((now: number) => {
   const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
@@ -258,6 +312,10 @@ renderer.setAnimationLoop((now: number) => {
       sprint: keys.has('ShiftLeft') || keys.has('ShiftRight') || push > 1.6,
       yaw,
     }, dt, world.get);
+    updateHealth(dt);
+    time = (time + dt / DAY_SECONDS) % 1;
+    sinceSave += dt;
+    if (sinceSave > 10) { sinceSave = 0; autosave(); }
   }
   stream(player.x, player.z);
   camera.position.set(player.x, player.y + EYE, player.z);
@@ -265,5 +323,11 @@ renderer.setAnimationLoop((now: number) => {
   const aim = running ? target() : null;
   outline.visible = !!aim;
   if (aim) outline.position.set(aim.cell[0] + 0.5, aim.cell[1] + 0.5, aim.cell[2] + 0.5);
+  day.value = daylight(time) ** 2;
+  (scene.background as THREE.Color).set('#9fc4c9').multiplyScalar(day.value);
+  scene.fog!.color.copy(scene.background as THREE.Color);
+  hearts.textContent = hud.creative || !running ? '' : '◆'.repeat(Math.ceil(health / 2)) + '◇'.repeat(10 - Math.ceil(health / 2));
   renderer.render(scene, camera);
 });
+}
+start();
