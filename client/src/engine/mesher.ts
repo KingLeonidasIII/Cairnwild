@@ -28,7 +28,7 @@ const FACES: [number[], number, number[][]][] = [
 const CROSS = [[[0,0,0],[1,0,1],[1,1,1],[0,1,0]], [[1,0,0],[0,0,1],[0,1,1],[1,1,0]]];
 const QUAD_UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
-function quad(g: Geometry, tile: number, at: number[], corners: number[][], height: number, shade: number, side: boolean, ao = [1, 1, 1, 1]) {
+function quad(g: Geometry, tile: number, at: number[], corners: number[][], height: number, shade: number, side: boolean, lv: number[], ao = [1, 1, 1, 1]) {
   const start = g.positions.length / 3;
   const col = tile % ATLAS_COLS, row = Math.floor(tile / ATLAS_COLS), inset = 0.01;
   corners.forEach((c, i) => {
@@ -36,7 +36,7 @@ function quad(g: Geometry, tile: number, at: number[], corners: number[][], heig
     const u = Math.min(Math.max(QUAD_UV[i][0], inset), 1 - inset);
     const v = Math.min(Math.max(QUAD_UV[i][1] * (side ? height : 1), inset), 1 - inset);
     g.uvs.push((col + u) / ATLAS_COLS, 1 - (row + 1 - v) / ATLAS_ROWS);
-    g.colors.push(shade * ao[i], shade * ao[i], shade * ao[i]);
+    g.colors.push(shade * ao[i] * lv[0], shade * ao[i] * lv[1], 0);
   });
   // split along the other diagonal when needed, so shadows look even
   const order = ao[0] + ao[2] < ao[1] + ao[3] ? [1, 2, 3, 1, 3, 0] : [0, 1, 2, 0, 2, 3];
@@ -59,9 +59,9 @@ function occlusion(get: GetBlock, at: number[], d: number[], corners: number[][]
   });
 }
 
-export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: GetBlock) {
+export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: { sky: GetBlock; lamp: GetBlock }) {
   // vertex colours are linear, so square the level to keep the steps even on screen
-  const lit = (x: number, y: number, z: number) => (light ? light(x, y, z) ** 2 : 1);
+  const lit = (x: number, y: number, z: number) => (light ? [light.sky(x, y, z) ** 2, light.lamp(x, y, z) ** 2] : [1, 1]);
   const empty = (): Geometry => ({ positions: [], uvs: [], colors: [], indices: [] });
   const solid = empty(), clear = empty();
   for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
@@ -70,8 +70,8 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: 
     if (b.shape === 'air') continue;
     if (b.shape === 'cross') {
       for (const c of CROSS) {
-        quad(solid, id, [x, y, z], c, 1, b.light ? 1 : lit(x, y, z), true);
-        quad(solid, id, [x, y, z], [c[1], c[0], c[3], c[2]], 1, b.light ? 1 : lit(x, y, z), true);
+        quad(solid, id, [x, y, z], c, 1, 1, true, b.light ? [1, 1] : lit(x, y, z));
+        quad(solid, id, [x, y, z], [c[1], c[0], c[3], c[2]], 1, 1, true, b.light ? [1, 1] : lit(x, y, z));
       }
       continue;
     }
@@ -81,7 +81,8 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: 
       const slabTop = b.shape === 'slab' && d[1] === 1;
       if (!slabTop && (isOpaqueCube(n) || (seeThrough && n === id))) continue;
       quad(seeThrough ? clear : solid, tileFor(id, d[1]), [x, y, z], corners, b.shape === 'slab' ? 0.5 : 1,
-        b.light ? 1 : shade * (slabTop ? lit(x, y, z) : lit(x + d[0], y + d[1], z + d[2])), d[1] === 0,
+        b.light ? 1 : shade, d[1] === 0,
+        b.light ? [1, 1] : slabTop ? lit(x, y, z) : lit(x + d[0], y + d[1], z + d[2]),
         b.shape === 'cube' && !b.light && !seeThrough ? occlusion(get, [x, y, z], d, corners) : undefined);
     }
   }
