@@ -3,12 +3,13 @@ import { mesh, type Geometry } from './engine/mesher.ts';
 import { drawAtlas } from './engine/textures.ts';
 import { collides, EYE, step, type Player } from './game/player.ts';
 import { createWorld, raycast } from './game/world.ts';
+import { createLighting } from './engine/lighting.ts';
 import { chunkLight } from './engine/light.ts';
 import { createHud } from './ui/hud.ts';
 import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
 import { CHUNK, HEIGHT } from '../../shared/src/worldgen.ts';
 
-import { DAY_SECONDS, MAX_HEALTH, daylight, fallDamage, type Save } from '../../shared/src/rules.ts';
+import { DAY_SECONDS, MAX_HEALTH, fallDamage, type Save } from '../../shared/src/rules.ts';
 import { connect, createCompany, roomMenu } from './net/remote.ts';
 import { readSave, saveMenu, writeSave } from './storage/saves.ts';
 
@@ -38,21 +39,13 @@ map.magFilter = map.minFilter = THREE.NearestFilter;
 map.generateMipmaps = false;
 map.colorSpace = THREE.SRGBColorSpace;
 
-const solidMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.5 });
-const clearMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false });
+const lighting = createLighting(renderer, scene, map, RADIUS * CHUNK);
 const room = await connect(saved, tell);
 if (room) canSave = false; // a room must not overwrite your single-player world
 const seed = room?.welcome.seed ?? saved?.seed ?? (Number(new URLSearchParams(location.search).get('seed')) || 1234);
 const world = createWorld(seed);
 if (room) world.load(room.welcome.edits);
 else if (saved) world.load(saved.edits);
-const day = { value: 1 };
-for (const m of [solidMaterial, clearMaterial])
-  m.onBeforeCompile = (shader: { uniforms: Record<string, unknown>; fragmentShader: string }) => {
-    shader.uniforms.uDay = day;
-    shader.fragmentShader = 'uniform float uDay;\n' + shader.fragmentShader.replace('#include <color_fragment>',
-      'diffuseColor.rgb *= max(vColor.r * uDay, vColor.g);');
-  };
 
 function toMesh(g: Geometry, material: THREE.Material) {
   const geo = new THREE.BufferGeometry();
@@ -78,7 +71,10 @@ function build(x: number, z: number) {
   const { solid, clear } = mesh((i, y, k) => world.get(x * CHUNK + i, y, z * CHUNK + k), CHUNK, HEIGHT, CHUNK, chunkLight(world, x, z));
   const group = new THREE.Group();
   group.position.set(x * CHUNK, 0, z * CHUNK);
-  group.add(toMesh(solid, solidMaterial), toMesh(clear, clearMaterial));
+  const ground = toMesh(solid, lighting.solid), glassy = toMesh(clear, lighting.clear);
+  ground.layers.enable(2); // casts shadows
+  glassy.layers.set(1);
+  group.add(ground, glassy);
   scene.add(group);
   drawn.set(key, group);
 }
@@ -359,11 +355,8 @@ renderer.setAnimationLoop((now: number) => {
   const aim = running ? target() : null;
   outline.visible = !!aim;
   if (aim) outline.position.set(aim.cell[0] + 0.5, aim.cell[1] + 0.5, aim.cell[2] + 0.5);
-  day.value = daylight(time) ** 2;
-  (scene.background as THREE.Color).set('#9fc4c9').multiplyScalar(day.value);
-  scene.fog!.color.copy(scene.background as THREE.Color);
   hearts.textContent = hud.creative || !running ? '' : '◆'.repeat(Math.ceil(health / 2)) + '◇'.repeat(10 - Math.ceil(health / 2));
-  renderer.render(scene, camera);
+  lighting.render(camera, time, now / 1000);
 });
 }
 start();
