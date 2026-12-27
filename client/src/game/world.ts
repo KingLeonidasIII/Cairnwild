@@ -29,11 +29,18 @@ export function createWorld(seed: number) {
     }
     return c;
   }
+  // most lookups hit the same chunk as the one before, so remember it
+  let lastX = NaN, lastZ = NaN, last: Uint8Array;
   function get(x: number, y: number, z: number): number {
     if (y < 0) return bedrock;
     if (y >= HEIGHT) return 0;
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
-    return chunk(cx, cz).data[index(x - cx * CHUNK, y, z - cz * CHUNK)];
+    if (cx !== lastX || cz !== lastZ) {
+      last = chunk(cx, cz).data;
+      lastX = cx;
+      lastZ = cz;
+    }
+    return last[index(x - cx * CHUNK, y, z - cz * CHUNK)];
   }
   function set(x: number, y: number, z: number, id: number) {
     if (y < 1 || y >= HEIGHT) return;
@@ -52,6 +59,7 @@ export function createWorld(seed: number) {
   }
   /** Forget far chunks to save memory. */
   function prune(cx: number, cz: number, radius: number) {
+    lastX = NaN;
     for (const key of chunks.keys()) {
       const [x, z] = key.split(',').map(Number);
       if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) > radius) chunks.delete(key);
@@ -72,6 +80,7 @@ export function createWorld(seed: number) {
       edits.set(key, m);
     }
     chunks.clear();
+    lastX = NaN;
   }
   return { save, load, get, set, spawn, prune, top, lights: (cx: number, cz: number) => chunk(cx, cz).lights };
 }
