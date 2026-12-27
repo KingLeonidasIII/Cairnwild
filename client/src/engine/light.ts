@@ -25,12 +25,12 @@ export function chunkLight(world: World, cx: number, cz: number) {
       if (!isOpaqueCube(world.get(ox + x + a, y + b, oz + z + c))) spread(x + a, y + b, z + c, level - 1);
   }
   const tops = new Map<number, number>();
-  return (x: number, y: number, z: number): number => {
+  const sky = (x: number, y: number, z: number): number => {
     const column = x + 1 + (z + 1) * (CHUNK + 2);
     let top = tops.get(column);
     if (top === undefined) tops.set(column, (top = world.top(cx * CHUNK + x, cz * CHUNK + z)));
-    const sky = y > top ? 1 : Math.max(0.3, 0.85 - (top - y) * 0.1);
-    const lamp = (glow[x + CHUNK + SPAN * (z + CHUNK + SPAN * y)] ?? 0) / 14;
-    return Math.min(1, Math.max(sky, lamp));
+    return y > top ? 1 : Math.max(0.3, 0.85 - (top - y) * 0.1);
   };
+  const lamp = (x: number, y: number, z: number) => Math.min(1, (glow[x + CHUNK + SPAN * (z + CHUNK + SPAN * y)] ?? 0) / 14);
+  return Object.assign((x: number, y: number, z: number) => Math.max(sky(x, y, z), lamp(x, y, z)), { sky, lamp });
 }
