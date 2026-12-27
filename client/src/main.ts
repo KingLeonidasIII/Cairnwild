@@ -9,9 +9,15 @@ import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
 import { CHUNK, HEIGHT } from '../../shared/src/worldgen.ts';
 
 import { DAY_SECONDS, MAX_HEALTH, daylight, fallDamage, type Save } from '../../shared/src/rules.ts';
+import { connect, createCompany, roomMenu } from './net/remote.ts';
 import { readSave, saveMenu, writeSave } from './storage/saves.ts';
 
 async function start() {
+const cover = document.createElement('div');
+cover.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;padding:24px;background:#17262b;color:#f3e3bd;z-index:5';
+document.body.append(cover);
+const tell = (text: string) => { cover.textContent = text; cover.style.display = text ? 'grid' : 'none'; };
+tell('');
 // a damaged or blocked save must not stop the game; autosave stays off so it is not overwritten
 let canSave = true;
 const saved = await readSave().catch(() => { canSave = false; return null; });
@@ -34,9 +40,12 @@ map.colorSpace = THREE.SRGBColorSpace;
 
 const solidMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, alphaTest: 0.5 });
 const clearMaterial = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false });
-const seed = saved?.seed ?? (Number(new URLSearchParams(location.search).get('seed')) || 1234);
+const room = await connect(saved, tell);
+if (room) canSave = false; // a room must not overwrite your single-player world
+const seed = room?.welcome.seed ?? saved?.seed ?? (Number(new URLSearchParams(location.search).get('seed')) || 1234);
 const world = createWorld(seed);
-if (saved) world.load(saved.edits);
+if (room) world.load(room.welcome.edits);
+else if (saved) world.load(saved.edits);
 const day = { value: 1 };
 for (const m of [solidMaterial, clearMaterial])
   m.onBeforeCompile = (shader: { uniforms: Record<string, unknown>; fragmentShader: string }) => {
@@ -101,7 +110,7 @@ function stream(px: number, pz: number) {
 
 const player: Player = { ...world.spawn(), vy: 0, onGround: false };
 while (collides(world.get, player.x, player.y, player.z)) player.y++;
-if (saved) Object.assign(player, { x: saved.player.x, y: saved.player.y, z: saved.player.z });
+if (saved && !room) Object.assign(player, { x: saved.player.x, y: saved.player.y, z: saved.player.z });
 for (let i = 0; i < 9; i++) stream(player.x, player.z);
 let yaw = 0, pitch = 0;
 const keys = new Set<string>();
@@ -142,6 +151,7 @@ function breakBlock() {
   const [x, y, z] = hit.cell;
   hud.collect(world.get(x, y, z));
   world.set(x, y, z, 0);
+  room?.send({ t: 'set', x, y, z, id: 0 });
   // plants cannot float
   const above = world.get(x, y + 1, z);
   if (BLOCKS[above].shape === 'cross') {
@@ -163,6 +173,7 @@ function placeBlock() {
   world.set(x, y, z, id);
   if (collides(world.get, player.x, player.y, player.z)) return world.set(x, y, z, previous);
   hud.used(id);
+  room?.send({ t: 'set', x, y, z, id });
   changed(x, z);
 }
 function openBag() {
@@ -259,12 +270,16 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-if (saved) {
+if (saved && !room) {
   ({ yaw, pitch } = saved.player);
   hud.restore(saved.inventory);
 }
-let health = saved?.player.health ?? MAX_HEALTH;
-let time = saved?.time ?? 0.1;
+if (room) {
+  hud.restore({ ...hud.state(), creative: room.welcome.creative, counts: room.welcome.counts });
+  document.getElementById('mode')!.hidden = true;
+}
+let health = (!room && saved?.player.health) || MAX_HEALTH;
+let time = room?.welcome.time ?? saved?.time ?? 0.1;
 let peak = player.y, rest = 0, sinceSave = 0;
 const hearts = document.createElement('div');
 hearts.style.cssText = 'position:fixed;bottom:60px;left:50%;transform:translateX(-50%);color:#ff6f61;text-shadow:0 1px 2px #000;pointer-events:none;white-space:nowrap';
@@ -275,6 +290,27 @@ const current = (): Save => ({
   player: { x: player.x, y: player.y, z: player.z, yaw, pitch, health },
 });
 const autosave = () => { if (canSave) writeSave(current()).catch(() => {}); };
+roomMenu(menu);
+if (room) {
+  const company = createCompany(scene, room.send, room.welcome.code);
+  room.listen((msg) => {
+    if (msg.t === 'set') {
+      world.set(msg.x, msg.y, msg.z, msg.id);
+      if (drawn.has(`${Math.floor(msg.x / CHUNK)},${Math.floor(msg.z / CHUNK)}`)) changed(msg.x, msg.z);
+    } else if (msg.t === 'inv') hud.restore({ ...hud.state(), counts: msg.counts });
+    else company(msg);
+  });
+  document.getElementById('craft')!.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (b) room.send({ t: 'craft', i: Number(b.dataset.r) });
+  }, true);
+  let sent = '';
+  setInterval(() => room.keep(current()), 5000);
+  setInterval(() => {
+    const p = [player.x, player.y, player.z, yaw].map((v) => Math.round(v * 100) / 100);
+    if (String(p) !== sent) { sent = String(p); room.send({ t: 'move', p }); }
+  }, 100);
+}
 saveMenu(menu, current, () => { canSave = false; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
 pauseButton.addEventListener('click', autosave);
