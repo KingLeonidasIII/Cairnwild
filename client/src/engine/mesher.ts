@@ -29,15 +29,16 @@ const FACES: [number[], number, number[][]][] = [
 const CROSS = [[[0,0,0],[1,0,1],[1,1,1],[0,1,0]], [[1,0,0],[0,0,1],[0,1,1],[1,1,0]]];
 const QUAD_UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
-function quad(g: Geometry, tile: number, at: number[], corners: number[][], height: number, shade: number, side: boolean, lv: number[] | number[][], ao = [1, 1, 1, 1]) {
+function quad(g: Geometry, tile: number, at: number[], corners: number[][], height: number | number[], shade: number, side: boolean, lv: number[] | number[][], ao = [1, 1, 1, 1]) {
   const start = g.positions.length / 3;
   const col = tile % ATLAS_COLS, row = Math.floor(tile / ATLAS_COLS), inset = 0.01;
   corners.forEach((c, i) => {
+    const h = Array.isArray(height) ? height[i] : height;
     // one level for the whole face, or one per corner
     const [day, lamp] = (Array.isArray(lv[0]) ? lv[i] : lv) as number[];
-    g.positions.push(at[0] + c[0], at[1] + c[1] * height, at[2] + c[2]);
+    g.positions.push(at[0] + c[0], at[1] + c[1] * h, at[2] + c[2]);
     const u = Math.min(Math.max(QUAD_UV[i][0], inset), 1 - inset);
-    const v = Math.min(Math.max(QUAD_UV[i][1] * (side ? height : 1), inset), 1 - inset);
+    const v = Math.min(Math.max(QUAD_UV[i][1] * (side ? h : 1), inset), 1 - inset);
     g.uvs.push((col + u) / ATLAS_COLS, 1 - (row + 1 - v) / ATLAS_ROWS);
     g.colors.push(shade * ao[i] * day, shade * ao[i] * lamp, 0);
   });
@@ -81,6 +82,23 @@ function smooth(get: GetBlock, lit: (x: number, y: number, z: number) => number[
   });
 }
 
+/** Surface height at one corner of a water block, shared with its neighbours so the slope joins up. */
+function waterHeight(get: GetBlock, x: number, y: number, z: number, dx: number, dz: number): number {
+  let sum = 0, n = 0;
+  for (const [a, c] of [[0, 0], [dx, 0], [0, dz], [dx, dz]]) {
+    const b = BLOCKS[get(x + a, y, z + c)];
+    if (b.shape === 'liquid') {
+      if (b.name === 'water' || BLOCKS[get(x + a, y + 1, z + c)].shape === 'liquid') return 1;
+      sum += 1 - Number(b.name.slice(5)) * 0.13;
+      n++;
+    } else if (b.shape === 'air' || b.shape === 'cross') {
+      sum += 0.12;
+      n++;
+    }
+  }
+  return sum / n;
+}
+
 export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: { sky: GetBlock; lamp: GetBlock }) {
   // vertex colours are linear, so square the level to keep the steps even on screen
   const lit = (x: number, y: number, z: number) => (light ? [light.sky(x, y, z) ** 2, light.lamp(x, y, z) ** 2] : [1, 1]);
@@ -98,16 +116,20 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: 
       continue;
     }
     const seeThrough = b.shape === 'liquid' || b.pattern === 'glass';
-    // flowing water gets lower the further it has run
-    const depth = (i: number, above: number) => (BLOCKS[above].shape === 'liquid' ? 1 : 1 - (Number(BLOCKS[i].name.slice(5)) || 0) * 0.13);
-    const tall = b.shape === 'slab' ? 0.5 : b.shape === 'liquid' ? depth(id, get(x, y + 1, z)) : 1;
+    const liquid = b.shape === 'liquid';
+    const covered = liquid && BLOCKS[get(x, y + 1, z)].shape === 'liquid';
     for (const [d, shade, corners] of FACES) {
       const n = get(x + d[0], y + d[1], z + d[2]);
       const slabTop = b.shape === 'slab' && d[1] === 1;
       let hidden = !slabTop && (isOpaqueCube(n) || (seeThrough && n === id));
-      if (b.shape === 'liquid') {
-        if (BLOCKS[n].shape === 'liquid') hidden = d[1] !== 0 || depth(n, get(x + d[0], y + 1, z + d[2])) >= tall;
-        else if (d[1] === 1 && tall < 1) hidden = false;
+      let tall: number | number[] = b.shape === 'slab' ? 0.5 : 1;
+      if (liquid) {
+        // never draw a wall between two water blocks
+        if (BLOCKS[n].shape === 'liquid') hidden = true;
+        else if (!covered) {
+          tall = corners.map((c) => waterHeight(get, x, y, z, c[0] * 2 - 1, c[2] * 2 - 1));
+          if (d[1] === 1 && tall.some((h) => h < 1)) hidden = false;
+        }
       }
       if (hidden) continue;
       quad(seeThrough ? clear : solid, tileFor(id, d[1]), [x, y, z], corners, tall,

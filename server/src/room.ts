@@ -20,7 +20,7 @@ export function createRoom(code: string, seed: number, save: Save | null, now = 
   const physics = createPhysics(world.get, (x, y, z, id) => {
     world.set(x, y, z, id);
     all({ t: 'set', x, y, z, id });
-  });
+  }, (x, from, to, z, id) => all({ t: 'fall', x, from, to, z, id }));
   const all = (msg: object, except?: Member) => members.forEach((m) => { if (m !== except) m.send(msg); });
   const roster = () => all({ t: 'players', list: [...members].map((m) => [m.id, m.name]) });
 

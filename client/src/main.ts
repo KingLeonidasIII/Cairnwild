@@ -62,6 +62,9 @@ const offsets: [number, number][] = [];
 for (let x = -RADIUS; x <= RADIUS; x++) for (let z = -RADIUS; z <= RADIUS; z++) offsets.push([x, z]);
 offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 
+// blocks still in the air are left out of the landscape until they land
+const airborne = new Set<string>();
+const falls: { object: THREE.Mesh; key: string; x: number; z: number; from: number; to: number; age: number }[] = [];
 function build(x: number, z: number) {
   const key = `${x},${z}`;
   const old = drawn.get(key);
@@ -69,7 +72,8 @@ function build(x: number, z: number) {
     old.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
     scene.remove(old);
   }
-  const { solid, clear } = mesh((i, y, k) => world.get(x * CHUNK + i, y, z * CHUNK + k), CHUNK, HEIGHT, CHUNK, chunkLight(world, x, z));
+  const { solid, clear } = mesh((i, y, k) => (airborne.size && airborne.has(`${x * CHUNK + i},${y},${z * CHUNK + k}`)
+    ? 0 : world.get(x * CHUNK + i, y, z * CHUNK + k)), CHUNK, HEIGHT, CHUNK, chunkLight(world, x, z));
   const group = new THREE.Group();
   group.position.set(x * CHUNK, 0, z * CHUNK);
   const ground = toMesh(solid, lighting.solid), glassy = toMesh(clear, lighting.clear);
@@ -124,6 +128,7 @@ const hud = createHud(atlas, () => { if (running) capture(); });
 const touch = matchMedia('(any-pointer: coarse)').matches;
 const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)),
   new THREE.LineBasicMaterial({ color: '#17262b' }));
+outline.layers.set(1); // keeps it out of the water's reflection
 scene.add(outline);
 
 function target() {
@@ -149,11 +154,38 @@ function touched(x: number, z: number) {
     if (drawn.has(key)) dirty.add(key);
   }
 }
+function drop(x: number, from: number, to: number, z: number, id: number) {
+  const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  if (!drawn.has(`${cx},${cz}`)) return;
+  const object = toMesh(mesh((i, j, k) => (i || j || k ? 0 : id), 1, 1, 1).solid, lighting.solid);
+  object.position.set(x, from, z);
+  object.layers.enable(2);
+  scene.add(object);
+  const key = `${x},${to},${z}`;
+  airborne.add(key);
+  falls.push({ object, key, x: cx, z: cz, from, to, age: 0 });
+  build(cx, cz);
+}
+/** Moves falling blocks, speeding up like real gravity. */
+function animateFalls(dt: number) {
+  for (let i = falls.length - 1; i >= 0; i--) {
+    const f = falls[i];
+    f.age += dt;
+    const y = f.from - 13 * f.age * f.age;
+    f.object.position.y = Math.max(f.to, y);
+    if (y > f.to) continue;
+    airborne.delete(f.key);
+    build(f.x, f.z);
+    scene.remove(f.object);
+    f.object.geometry.dispose();
+    falls.splice(i, 1);
+  }
+}
 // in a room the server runs the physics
 const physics = room ? null : createPhysics(world.get, (x, y, z, id) => {
   world.set(x, y, z, id);
   touched(x, z);
-});
+}, drop);
 let physicsWait = 0;
 function breakBlock() {
   const hit = target();
@@ -310,6 +342,8 @@ if (room) {
     if (msg.t === 'set') {
       world.set(msg.x, msg.y, msg.z, msg.id);
       touched(msg.x, msg.z);
+    } else if (msg.t === 'fall') {
+      drop(msg.x, msg.from, msg.to, msg.z, msg.id);
     } else if (msg.t === 'inv') hud.restore({ ...hud.state(), counts: msg.counts });
     else company(msg);
   });
@@ -363,11 +397,12 @@ renderer.setAnimationLoop((now: number) => {
     }, dt, world.get);
     updateHealth(dt);
     physicsWait += dt;
-    if (physicsWait > 0.3) { physicsWait = 0; physics?.tick(); }
+    if (physicsWait > 0.2) { physicsWait = 0; physics?.tick(); }
     time = (time + dt / DAY_SECONDS) % 1;
     sinceSave += dt;
     if (sinceSave > 10) { sinceSave = 0; autosave(); }
   }
+  animateFalls(dt);
   stream(player.x, player.z);
   camera.position.set(player.x, player.y + EYE, player.z);
   camera.rotation.set(pitch, yaw, 0);

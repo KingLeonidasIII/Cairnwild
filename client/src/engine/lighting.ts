@@ -92,7 +92,7 @@ void main() {
       (vnoise(p * 0.9 - t * 0.5 + 17.0) - 0.5) * 0.16 + (vnoise(p * 2.7 + t + 5.0) - 0.5) * 0.08));
     float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 4.0);
     vec2 screen = gl_FragCoord.xy / uRes;
-    vec3 mirror = pow(texture2D(uReflection, vec2(screen.x, 1.0 - screen.y) + n.xz * 0.35).rgb, vec3(2.2));
+    vec3 mirror = pow(texture2D(uReflection, vec2(screen.x, 1.0 - screen.y) + n.xz * 0.04).rgb, vec3(2.2));
     vec3 deep = vec3(0.015, 0.09, 0.14) * (uAmbient * 2.0 + uLightColor * 0.4);
     c = mix(deep, mirror, clamp(fresnel * 1.5 + 0.1, 0.0, 1.0));
     c += uLightColor * pow(max(dot(reflect(-V, n), uLightDir), 0.0), 250.0) * 6.0 * sunlight(vec3(0, 1, 0));

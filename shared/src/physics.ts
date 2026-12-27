@@ -14,7 +14,9 @@ type Get = (x: number, y: number, z: number) => number;
 type Set3 = (x: number, y: number, z: number, id: number) => void;
 
 /** Only cells next to a change are looked at, so a quiet world costs nothing. */
-export function createPhysics(get: Get, set: Set3) {
+type Fall = (x: number, from: number, to: number, z: number, id: number) => void;
+
+export function createPhysics(get: Get, set: Set3, onFall?: Fall) {
   const queue = new Set<string>();
   function wake(x: number, y: number, z: number) {
     for (const [a, b, c] of AROUND) if (y + b > 0 && y + b < 96) queue.add(`${x + a},${y + b},${z + c}`);
@@ -38,6 +40,7 @@ export function createPhysics(get: Get, set: Set3) {
   function tick(limit = 200) {
     const changes = new Map<string, number>();
     let count = 0;
+    const falls: Parameters<Fall>[] = [];
     for (const key of queue) {
       if (count++ >= limit) break;
       queue.delete(key);
@@ -45,8 +48,11 @@ export function createPhysics(get: Get, set: Set3) {
       const id = get(x, y, z);
       if (FALLING.has(id)) {
         if (y > 1 && open(get(x, y - 1, z))) {
+          let to = y - 1;
+          while (to > 1 && open(get(x, to - 1, z))) to--;
           changes.set(key, 0);
-          changes.set(`${x},${y - 1},${z}`, id);
+          changes.set(`${x},${to},${z}`, id);
+          falls.push([x, y, to, z, id]);
         }
       } else if (open(id) && level(id) !== 0 && !changes.has(key)) {
         const next = water(x, y, z);
@@ -59,6 +65,7 @@ export function createPhysics(get: Get, set: Set3) {
       set(x, y, z, id);
       wake(x, y, z);
     }
+    for (const fall of falls) onFall?.(...fall);
     return changes.size;
   }
   return { wake, tick, get busy() { return queue.size > 0; } };

@@ -31,3 +31,12 @@ test('water spreads six blocks and drains when its source is gone', () => {
   run();
   assert.equal(get(3, 10, 0), 0);
 });
+test('a fall is reported once, from start to landing', () => {
+  const { set, get } = box();
+  const seen: number[][] = [];
+  const physics = createPhysics(get, set, (...fall) => seen.push(fall));
+  set(0, 15, 0, blockId('snow'));
+  physics.wake(0, 15, 0);
+  physics.tick();
+  assert.deepEqual(seen, [[0, 15, 10, 0, blockId('snow')]]);
+});
