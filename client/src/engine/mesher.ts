@@ -16,14 +16,14 @@ export function tileFor(id: number, dy: number): number {
 }
 export interface Geometry { positions: number[]; uvs: number[]; colors: number[]; indices: number[] }
 
-// neighbour direction, shade, four corners (counter-clockwise from outside)
+// neighbour direction, base shade (the sun does the shading), four corners (counter-clockwise from outside)
 const FACES: [number[], number, number[][]][] = [
-  [[1, 0, 0], 0.68, [[1,0,1],[1,0,0],[1,1,0],[1,1,1]]],
-  [[-1, 0, 0], 0.68, [[0,0,0],[0,0,1],[0,1,1],[0,1,0]]],
+  [[1, 0, 0], 1, [[1,0,1],[1,0,0],[1,1,0],[1,1,1]]],
+  [[-1, 0, 0], 1, [[0,0,0],[0,0,1],[0,1,1],[0,1,0]]],
   [[0, 1, 0], 1, [[0,1,1],[1,1,1],[1,1,0],[0,1,0]]],
-  [[0, -1, 0], 0.25, [[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],
-  [[0, 0, 1], 0.52, [[0,0,1],[1,0,1],[1,1,1],[0,1,1]]],
-  [[0, 0, -1], 0.52, [[1,0,0],[0,0,0],[0,1,0],[1,1,0]]],
+  [[0, -1, 0], 1, [[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],
+  [[0, 0, 1], 1, [[0,0,1],[1,0,1],[1,1,1],[0,1,1]]],
+  [[0, 0, -1], 1, [[1,0,0],[0,0,0],[0,1,0],[1,1,0]]],
 ];
 const CROSS = [[[0,0,0],[1,0,1],[1,1,1],[0,1,0]], [[1,0,0],[0,0,1],[0,1,1],[1,1,0]]];
 const QUAD_UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
