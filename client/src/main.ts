@@ -26,7 +26,7 @@ tell('');
 // a damaged or blocked save must not stop the game; autosave stays off so it is not overwritten
 let canSave = true;
 const saved = await readSave().catch(() => { canSave = false; return null; });
-const RADIUS = 4; // chunks drawn in each direction
+const RADIUS = 5; // chunks drawn in each direction
 
 const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -49,7 +49,7 @@ const room = await connect(saved, tell);
 if (room) canSave = false; // a room must not overwrite your single-player world
 const seed = room?.welcome.seed ?? saved?.seed ?? (Number(new URLSearchParams(location.search).get('seed')) || 1234);
 const world = createWorld(seed);
-const distant = createFarTerrain(scene, lighting.uniforms, seed, atlas);
+const distant = createFarTerrain(scene, lighting.uniforms, seed);
 if (room) world.load(room.welcome.edits);
 else if (saved) world.load(saved.edits);
 

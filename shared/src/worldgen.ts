@@ -69,6 +69,20 @@ export function column(seed: number, x: number, z: number): { h: number; region:
   return { h: Math.floor(Math.min(HEIGHT - 16, Math.max(4, h))), region: pick(temp + j, wet - j, fire) };
 }
 
+/** The tree growing in one 6x6 cell, if any. The distant view uses this too, so trees never move. */
+export function treeIn(seed: number, gx: number, gz: number) {
+  const wx = gx * 6 + Math.floor(hash(gx, 2, gz, seed) * 4), wz = gz * 6 + Math.floor(hash(gx, 3, gz, seed) * 4);
+  const { h, region } = column(seed, wx, wz);
+  const { tree, trees } = BIOMES[region];
+  if (!tree || h <= SEA || h > 64 || hash(gx, 4, gz, seed) >= trees) return null;
+  const extra = Math.floor(hash(gx, 5, gz, seed) * 3);
+  const tall = { amber: 4, silverbark: 6, darkpine: 6, blossom: 4, willow: 5, jungle: 8, thorn: 4, charred: 3, cactus: 1 }[tree]! + extra;
+  // leaf radius for each layer, counted down from the crown
+  const crown: number[] = { amber: [1, 1, 2, 2], silverbark: [0, 1, 1, 1], darkpine: [0, 1, 2, 1, 2, 1, 2], blossom: [1, 2, 3, 2],
+    willow: [2, 3, 3], jungle: [2, 3, 3, 2], thorn: [2, 3], charred: [], cactus: [] }[tree]!;
+  return { wx, wz, h, tree, tall, crown };
+}
+
 export function generateChunk(seed: number, cx: number, cz: number): Uint8Array {
   const data = new Uint8Array(CHUNK * CHUNK * HEIGHT);
   const index = (x: number, y: number, z: number) => x + CHUNK * (z + CHUNK * y);
@@ -122,15 +136,9 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
   // one possible tree per 6x6 cell, including cells whose leaves reach in from next door
   for (let gx = Math.floor((cx * CHUNK - 3) / 6); gx * 6 < cx * CHUNK + CHUNK + 3; gx++)
     for (let gz = Math.floor((cz * CHUNK - 3) / 6); gz * 6 < cz * CHUNK + CHUNK + 3; gz++) {
-      const wx = gx * 6 + Math.floor(hash(gx, 2, gz, seed) * 4), wz = gz * 6 + Math.floor(hash(gx, 3, gz, seed) * 4);
-      const { h, region } = column(seed, wx, wz);
-      const { tree, trees } = BIOMES[region];
-      if (!tree || h <= SEA || h > 64 || hash(gx, 4, gz, seed) >= trees) continue;
-      const extra = Math.floor(hash(gx, 5, gz, seed) * 3);
-      const tall = { amber: 4, silverbark: 6, darkpine: 6, blossom: 4, willow: 5, jungle: 8, thorn: 4, charred: 3, cactus: 1 }[tree]! + extra;
-      // leaf radius for each layer, counted down from the crown
-      const crown: number[] = { amber: [1, 1, 2, 2], silverbark: [0, 1, 1, 1], darkpine: [0, 1, 2, 1, 2, 1, 2], blossom: [1, 2, 3, 2],
-        willow: [2, 3, 3], jungle: [2, 3, 3, 2], thorn: [2, 3], charred: [], cactus: [] }[tree]!;
+      const found = treeIn(seed, gx, gz);
+      if (!found) continue;
+      const { wx, wz, h, tree, tall, crown } = found;
       crown.forEach((radius, layer) => {
         for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) {
           const d = dx * dx + dz * dz;
