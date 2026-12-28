@@ -6,7 +6,7 @@ import { ATLAS_COLS, ATLAS_ROWS } from './mesher.ts';
 const SHADOW = 2048, AREA = 48, WATER_Y = SEA + 1;
 
 // shared GLSL: noise, the sky (also used for fog and reflections) and tone mapping
-const COMMON = `
+export const COMMON = `
 uniform vec3 uSun, uLightDir, uLightColor, uZenith, uHorizon, uAmbient;
 uniform float uTime, uNight, uUnder;
 float hash3(vec3 p) {
@@ -272,5 +272,5 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);
   }
-  return { solid, clear, render };
+  return { solid, clear, render, uniforms };
 }

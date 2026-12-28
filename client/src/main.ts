@@ -5,6 +5,7 @@ import { collides, EYE, step, type Player } from './game/player.ts';
 import { createWorld, raycast } from './game/world.ts';
 import { createLighting } from './engine/lighting.ts';
 import { createPhysics } from '../../shared/src/physics.ts';
+import { FAR, createFarTerrain } from './engine/far.ts';
 import { applyPack } from './engine/pack.ts';
 import { chunkLight } from './engine/light.ts';
 import { createHud } from './ui/hud.ts';
@@ -33,7 +34,7 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#9fc4c9');
 scene.fog = new THREE.Fog('#9fc4c9', RADIUS * CHUNK * 0.6, RADIUS * CHUNK);
-const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 1400);
 camera.rotation.order = 'YXZ';
 
 const atlas = drawAtlas();
@@ -43,11 +44,12 @@ map.magFilter = map.minFilter = THREE.NearestFilter;
 map.generateMipmaps = false;
 map.colorSpace = THREE.SRGBColorSpace;
 
-const lighting = createLighting(renderer, scene, map, RADIUS * CHUNK);
+const lighting = createLighting(renderer, scene, map, FAR);
 const room = await connect(saved, tell);
 if (room) canSave = false; // a room must not overwrite your single-player world
 const seed = room?.welcome.seed ?? saved?.seed ?? (Number(new URLSearchParams(location.search).get('seed')) || 1234);
 const world = createWorld(seed);
+const distant = createFarTerrain(scene, lighting.uniforms, seed, atlas);
 if (room) world.load(room.welcome.edits);
 else if (saved) world.load(saved.edits);
 
@@ -409,6 +411,7 @@ renderer.setAnimationLoop((now: number) => {
   }
   animateFalls(dt);
   stream(player.x, player.z);
+  distant.update(player, drawn);
   camera.position.set(player.x, player.y + EYE, player.z);
   camera.rotation.set(pitch, yaw, 0);
   const aim = running ? target() : null;
