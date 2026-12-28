@@ -42,12 +42,14 @@ export function createWorld(seed: number) {
     }
     return last[index(x - cx * CHUNK, y, z - cz * CHUNK)];
   }
+  let watcher: ((x: number, y: number, z: number, id: number) => void) | undefined;
   function set(x: number, y: number, z: number, id: number) {
     if (y < 1 || y >= HEIGHT) return;
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), key = `${cx},${cz}`;
     const c = chunk(cx, cz), i = index(x - cx * CHUNK, y, z - cz * CHUNK);
     const glows = BLOCKS[id].light || BLOCKS[c.data[i]].light;
     c.data[i] = id;
+    watcher?.(x, y, z, id);
     if (!edits.has(key)) edits.set(key, new Map());
     edits.get(key)!.set(i, id);
     // a new array tells the lighting cache that this chunk changed
@@ -84,7 +86,7 @@ export function createWorld(seed: number) {
     chunks.clear();
     lastX = NaN;
   }
-  return { save, load, get, set, spawn, prune, top, lights: (cx: number, cz: number) => chunk(cx, cz).lights };
+  return { watch(f: NonNullable<typeof watcher>) { watcher = f; }, save, load, get, set, spawn, prune, top, lights: (cx: number, cz: number) => chunk(cx, cz).lights };
 }
 export type World = ReturnType<typeof createWorld>;
 

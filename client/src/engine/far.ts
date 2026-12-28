@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { CHUNK } from '../../../shared/src/worldgen.ts';
 import { blockId } from '../../../shared/src/blocks.ts';
 import { ATLAS_COLS, ATLAS_ROWS, tileFor } from './mesher.ts';
-import { TILE_SIZE, farMesh } from './farmesh.ts';
+import { TILE_SIZE } from './farmesh.ts';
+import type { Builder } from './builder.ts';
 import { COMMON } from './lighting.ts';
 
 export const FAR = 768; // how far the low-detail land reaches
 const MASK = 128;
 
-export function createFarTerrain(scene: THREE.Scene, uniforms: object, seed: number) {
+export function createFarTerrain(scene: THREE.Scene, uniforms: object) {
   const water = tileFor(blockId('water'), 1);
   // marks the chunks drawn in full detail, so the rough land is cut away there
   const pixels = new Uint8Array(MASK * MASK * 4);
@@ -73,7 +74,7 @@ export function createFarTerrain(scene: THREE.Scene, uniforms: object, seed: num
   }
 
   /** Call every frame: refreshes the cut-out and builds at most one missing tile. */
-  function update(at: { x: number; z: number }, drawn: Map<string, unknown>) {
+  function update(at: { x: number; z: number }, drawn: Map<string, unknown>, builder: Builder) {
     const now = [...drawn.keys()].join(';');
     if (now !== shown) {
       shown = now;
@@ -94,18 +95,24 @@ export function createFarTerrain(scene: THREE.Scene, uniforms: object, seed: num
       // detail halves in stages: nearly block sized, then coarser, then coarsest
       const step = away < 1.5 ? 2 : away < 3.5 ? 4 : 8;
       if (tiles.get(key)?.step === step) continue;
+      // one distant tile at a time, and never ahead of nearby land
+      if (pending || builder.busy > 1) return;
+      pending = true;
+      builder.far(x, z, step).then((data) => { pending = false; add(key, step, data); });
+      return;
+    }
+  }
+  let pending = false;
+  function add(key: string, step: number, data: { positions: Float32Array; tiles: Float32Array; indices: Uint32Array }) {
       if (tiles.has(key)) drop(key);
-      const data = farMesh(seed, x, z, step);
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
-      geometry.setAttribute('tile', new THREE.Float32BufferAttribute(data.tiles, 1));
-      geometry.setIndex(data.indices);
+      geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+      geometry.setAttribute('tile', new THREE.BufferAttribute(data.tiles, 1));
+      geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
       const mesh = new THREE.Mesh(geometry, material);
       mesh.layers.set(1); // left out of the water reflection to save drawing time
       scene.add(mesh);
       tiles.set(key, { mesh, step });
-      return;
-    }
   }
   return { update };
 }

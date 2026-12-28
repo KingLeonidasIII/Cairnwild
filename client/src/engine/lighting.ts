@@ -237,6 +237,28 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
 
   const tint = new THREE.Color('#b9d3ea'), goal = new THREE.Color();
   let haze = 0;
+  // shadows only need redrawing when something they depend on changes
+  let version = 0, drawnShadow = '', frames = 0;
+  // resolution follows the frame rate
+  const sharpest = renderer.getPixelRatio();
+  let ratio = sharpest, average = 16, previous = 0, adjusted = 0;
+  const frustum = new THREE.Frustum(), view = new THREE.Matrix4();
+  function adapt(seconds: number) {
+    average += (Math.min(100, (seconds - previous) * 1000) - average) * 0.05;
+    previous = seconds;
+    const since = seconds - adjusted;
+    const next = since > 3 && average > 24 ? Math.max(0.85, ratio - 0.15) : since > 15 && average < 17.5 ? Math.min(sharpest, ratio + 0.15) : ratio;
+    if (next !== ratio) { renderer.setPixelRatio((ratio = next)); adjusted = seconds; }
+  }
+  /** Is any water or glass on screen? Without it, two expensive steps are skipped. */
+  function glassInView(camera: THREE.PerspectiveCamera) {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    return scene.children.some((c) => {
+      const glassy = (c as THREE.Group).isGroup ? (c.children[1] as THREE.Mesh | undefined) : undefined;
+      return !!glassy?.geometry?.index?.count && frustum.intersectsObject(glassy);
+    });
+  }
   function render(camera: THREE.PerspectiveCamera, time: number, seconds: number, under: boolean, mood: [string, number]) {
     // ease toward the biome's mood, so crossing a border is never a jump
     tint.lerp(goal.set(mood[0]), 0.015);
@@ -263,19 +285,25 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     dome.position.copy(camera.position);
 
     // shadows: look from the sun at the area around the player, snapped to whole blocks
-    center.copy(camera.position).round();
+    adapt(seconds);
+    const wet = under || glassInView(camera);
+    center.copy(camera.position).divideScalar(4).round().multiplyScalar(4);
     sunCamera.position.copy(uniforms.uLightDir.value).multiplyScalar(160).add(center);
     sunCamera.lookAt(center);
     sunCamera.updateMatrixWorld();
     uniforms.uShadowMatrix.value.multiplyMatrices(sunCamera.projectionMatrix, sunCamera.matrixWorldInverse);
-    scene.overrideMaterial = caster;
-    renderer.setRenderTarget(target);
-    renderer.render(scene, sunCamera);
-    scene.overrideMaterial = null;
+    const state = `${center.x},${center.y},${center.z},${Math.floor(time * 3000)},${version},${Math.floor(++frames / 30)}`;
+    if (state !== drawnShadow) {
+      drawnShadow = state;
+      scene.overrideMaterial = caster;
+      renderer.setRenderTarget(target);
+      renderer.render(scene, sunCamera);
+      scene.overrideMaterial = null;
+    }
 
     renderer.getDrawingBufferSize(size);
     uniforms.uRes.value.copy(size);
-    if (camera.position.y > WATER_Y && !under) {
+    if (wet && camera.position.y > WATER_Y && !under) {
       const w = Math.floor(size.x / 2), h = Math.floor(size.y / 2);
       if (reflection.width !== w || reflection.height !== h) reflection.setSize(w, h);
       mirror.position.set(camera.position.x, 2 * WATER_Y - camera.position.y, camera.position.z);
@@ -303,12 +331,12 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       grab = new THREE.FramebufferTexture(size.x, size.y);
       uniforms.uScene.value = grab;
     }
-    renderer.copyFramebufferToTexture(grab);
+    if (wet) renderer.copyFramebufferToTexture(grab);
     camera.layers.set(1);
     renderer.autoClear = false;
     renderer.render(scene, camera);
     renderer.autoClear = true;
     camera.layers.enableAll();
   }
-  return { solid, clear, render, uniforms };
+  return { solid, clear, render, uniforms, invalidate: () => { version++; } };
 }

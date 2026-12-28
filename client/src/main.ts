@@ -7,7 +7,7 @@ import { createLighting } from './engine/lighting.ts';
 import { createPhysics } from '../../shared/src/physics.ts';
 import { FAR, createFarTerrain } from './engine/far.ts';
 import { applyPack } from './engine/pack.ts';
-import { chunkLight } from './engine/light.ts';
+import { createBuilder } from './engine/builder.ts';
 import { createHud } from './ui/hud.ts';
 import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
 import { MOODS, createAmbience } from './audio/ambience.ts';
@@ -49,16 +49,16 @@ const room = await connect(saved, tell);
 if (room) canSave = false; // a room must not overwrite your single-player world
 const seed = room?.welcome.seed ?? saved?.seed ?? (Number(new URLSearchParams(location.search).get('seed')) || 1234);
 const world = createWorld(seed);
-const distant = createFarTerrain(scene, lighting.uniforms, seed);
+const distant = createFarTerrain(scene, lighting.uniforms);
 if (room) world.load(room.welcome.edits);
 else if (saved) world.load(saved.edits);
 
-function toMesh(g: Geometry, material: THREE.Material) {
+function toMesh(g: Geometry | Record<keyof Geometry, ArrayLike<number>>, material: THREE.Material) {
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(g.positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.uvs, 2));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(g.colors, 3));
-  geo.setIndex(g.indices);
+  geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(g.positions), 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(g.uvs), 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(g.colors), 3));
+  geo.setIndex(new THREE.BufferAttribute(Uint32Array.from(g.indices), 1));
   return new THREE.Mesh(geo, material);
 }
 
@@ -70,15 +70,19 @@ offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
 // blocks still in the air are left out of the landscape until they land
 const airborne = new Set<string>();
 const falls: { object: THREE.Mesh; key: string; x: number; z: number; from: number; to: number; age: number }[] = [];
-function build(x: number, z: number) {
+// the worker keeps its own copy of the world and is told about every change
+const builder = createBuilder(seed, world.save());
+world.watch(builder.set);
+let center = [0, 0];
+const requested = new Set<string>();
+
+async function build(x: number, z: number) {
   const key = `${x},${z}`;
-  const old = drawn.get(key);
-  if (old) {
-    old.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
-    scene.remove(old);
-  }
-  const { solid, clear } = mesh((i, y, k) => (airborne.size && airborne.has(`${x * CHUNK + i},${y},${z * CHUNK + k}`)
-    ? 0 : world.get(x * CHUNK + i, y, z * CHUNK + k)), CHUNK, HEIGHT, CHUNK, chunkLight(world, x, z));
+  requested.add(key);
+  const { solid, clear } = await builder.chunk(x, z, [...airborne], center[0], center[1], RADIUS + 3);
+  requested.delete(key);
+  if (Math.max(Math.abs(x - center[0]), Math.abs(z - center[1])) > RADIUS + 1) return;
+  discard(key);
   const group = new THREE.Group();
   group.position.set(x * CHUNK, 0, z * CHUNK);
   const ground = toMesh(solid, lighting.solid), glassy = toMesh(clear, lighting.clear);
@@ -87,37 +91,48 @@ function build(x: number, z: number) {
   group.add(ground, glassy);
   scene.add(group);
   drawn.set(key, group);
+  lighting.invalidate();
+}
+function discard(key: string) {
+  const group = drawn.get(key);
+  if (!group) return;
+  group.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
+  scene.remove(group);
+  drawn.delete(key);
 }
 
 const dirty = new Set<string>();
-/** Builds at most one chunk per call, so frames stay smooth. */
+/** Keeps a couple of jobs waiting at the worker: changed chunks first, then the nearest missing one. */
 function stream(px: number, pz: number) {
   const cx = Math.floor(px / CHUNK), cz = Math.floor(pz / CHUNK);
-  for (const [key, group] of drawn) {
+  if (cx !== center[0] || cz !== center[1]) {
+    center = [cx, cz];
+    world.prune(cx, cz, RADIUS + 2);
+  }
+  for (const key of drawn.keys()) {
     const [x, z] = key.split(',').map(Number);
     if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) <= RADIUS + 1) continue;
-    group.children.forEach((m) => (m as THREE.Mesh).geometry.dispose());
-    scene.remove(group);
-    drawn.delete(key);
+    discard(key);
     dirty.delete(key);
   }
-  const [changed] = dirty;
-  if (changed) {
-    dirty.delete(changed);
-    const [x, z] = changed.split(',').map(Number);
-    build(x, z);
-    return;
+  while (builder.busy < 3) {
+    const [changed] = dirty;
+    if (changed) {
+      dirty.delete(changed);
+      const [x, z] = changed.split(',').map(Number);
+      build(x, z);
+      continue;
+    }
+    const next = offsets.find(([x, z]) => !drawn.has(`${cx + x},${cz + z}`) && !requested.has(`${cx + x},${cz + z}`));
+    if (!next) return;
+    build(cx + next[0], cz + next[1]);
   }
-  const next = offsets.find(([x, z]) => !drawn.has(`${cx + x},${cz + z}`));
-  if (!next) return;
-  build(cx + next[0], cz + next[1]);
-  world.prune(cx, cz, RADIUS + 2);
 }
 
 const player: Player = { ...world.spawn(), vy: 0, onGround: false };
 while (collides(world.get, player.x, player.y, player.z)) player.y++;
 if (saved && !room) Object.assign(player, { x: saved.player.x, y: saved.player.y, z: saved.player.z });
-for (let i = 0; i < 9; i++) stream(player.x, player.z);
+stream(player.x, player.z);
 let yaw = 0, pitch = 0;
 const keys = new Set<string>();
 const menu = document.getElementById('menu')!;
@@ -180,11 +195,10 @@ function animateFalls(dt: number) {
     f.object.position.y = Math.max(f.to, y);
     if (y > f.to) continue;
     airborne.delete(f.key);
+    // the falling cube stays until the landscape that includes it has arrived
+    build(f.x, f.z).then(() => { scene.remove(f.object); f.object.geometry.dispose(); });
     const [bx, by, bz] = f.key.split(',').map(Number);
     ambience.play('place', BLOCKS[world.get(bx, by, bz)].name, Math.hypot(bx - player.x, bz - player.z));
-    build(f.x, f.z);
-    scene.remove(f.object);
-    f.object.geometry.dispose();
     falls.splice(i, 1);
   }
 }
@@ -423,7 +437,7 @@ renderer.setAnimationLoop((now: number) => {
   coords.textContent = 'X ' + (Math.floor(player.x) - Math.floor(origin.x)) + '   Z ' + (Math.floor(player.z) - Math.floor(origin.z));
   animateFalls(dt);
   stream(player.x, player.z);
-  distant.update(player, drawn);
+  distant.update(player, drawn, builder);
   camera.position.set(player.x, player.y + EYE, player.z);
   camera.rotation.set(pitch, yaw, 0);
   const aim = running ? target() : null;
