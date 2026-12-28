@@ -31,7 +31,7 @@ float stars(vec3 d, float scale, float rare) {
 }
 vec3 waterFog() { return vec3(0.02, 0.16, 0.26) * (uAmbient * 1.8 + uLightColor * 0.4 + 0.08); }
 vec3 sky(vec3 d) {
-  if (uUnder > 0.5) return waterFog() * (1.0 + max(d.y, 0.0) * 1.5);
+  if (uUnder > 0.5 && d.y <= 0.0) return waterFog();
   vec3 c = mix(uHorizon, uZenith, pow(max(d.y, 0.0), 0.55));
   float s = max(dot(d, uSun), 0.0);
   c += vec3(1.0, 0.6, 0.25) * pow(s, 8.0) * 0.35 * (1.0 - uNight);
@@ -87,7 +87,8 @@ void main() {
 }`;
 
 const TERRAIN = `${COMMON}
-uniform sampler2D map, uShadowMap, uReflection;
+uniform sampler2D map, uShadowMap, uReflection, uScene;
+uniform float uMirror;
 uniform mat4 uShadowMatrix;
 uniform vec4 uWater;
 uniform vec2 uRes, uTexel;
@@ -134,7 +135,8 @@ void main() {
   float alpha = tex.a;
 
   bool water = vUv.x > uWater.x && vUv.x < uWater.z && vUv.y > uWater.y && vUv.y < uWater.w;
-  if (water && n.y > 0.5) {
+  float fresnel = 0.0;
+  if (water && n.y > 0.5 && uUnder < 0.5) {
     vec2 p = vWorld.xz;
     float t = uTime;
     // slopes of several wave trains running in different directions, plus small chop
@@ -144,25 +146,45 @@ void main() {
     slope += vec2(0.6, -0.8) * cos(dot(p, vec2(0.6, -0.8)) * 3.7 + t * 3.1) * 0.05;
     slope += (vec2(vnoise(p * 2.7 - t), vnoise(p * 2.7 + t + 5.0)) - 0.5) * 0.22;
     n = normalize(vec3(-slope.x, 1.0, -slope.y));
-    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 4.0);
+    fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 4.0);
     vec2 screen = gl_FragCoord.xy / uRes;
     vec2 wobble = clamp(vec2(screen.x, 1.0 - screen.y) + n.xz * 0.11, 0.002, 0.998);
-    vec3 mirror = pow(texture2D(uReflection, wobble).rgb, vec3(2.2));
+    // the mirrored picture only fits water at sea level; elsewhere reflect the sky itself
+    vec3 mirror = uMirror > 0.5 && abs(vWorld.y - ${WATER_Y}.0 + 0.09) < 0.2
+      ? pow(texture2D(uReflection, wobble).rgb, vec3(2.2))
+      : sky(reflect(-V, n)) * smoothstep(0.1, 0.9, vLight.r);
     vec3 deep = vec3(0.015, 0.09, 0.14) * (uAmbient * 2.0 + uLightColor * 0.4);
     c = mix(deep, mirror, clamp(fresnel * 1.5 + 0.1, 0.0, 1.0));
     c += uLightColor * pow(max(dot(reflect(-V, n), uLightDir), 0.0), 250.0) * 6.0 * sunlight(vec3(0, 1, 0));
     alpha = mix(0.6, 0.97, fresnel);
   }
-  if (uUnder > 0.5) {
+  if (uUnder > 0.5 && vWorld.y < max(${WATER_Y}.0 + 0.1, cameraPosition.y + 1.5)) {
     // rippling light on surfaces, blue absorption and short visibility
     float ripple = vnoise(vWorld.xz * 1.4 + uTime * 0.7) - vnoise(vWorld.xz * 1.4 - uTime * 0.5 + 9.0);
     c *= 1.0 + pow(max(1.0 - abs(ripple) * 3.0, 0.0), 6.0) * 0.8 * vLight.r;
     c = mix(c * vec3(0.45, 0.8, 1.0), waterFog(), 1.0 - exp(-dist * 0.11));
-  } else {
+  } else if (uUnder < 0.5) {
     float fog = smoothstep(uFar * 0.5, uFar, dist);
     c = mix(c, sky(normalize(vec3(-V.x, 0.03, -V.z))), fog);
   }
   gl_FragColor = finish(c, alpha);
+
+  // refraction: what lies beyond the surface is bent by the waves
+  vec2 screen = gl_FragCoord.xy / uRes;
+  if (water && uUnder > 0.5) {
+    vec2 bend = vec2(vnoise(vWorld.xz * 1.3 + uTime) - 0.5, vnoise(vWorld.xz * 1.3 - uTime + 7.0) - 0.5) * 0.09;
+    vec3 above = texture2D(uScene, clamp(screen + bend, 0.002, 0.998)).rgb;
+    // looking up steeply shows the world above; at a flat angle the surface turns into a mirror
+    float opening = smoothstep(0.45, 0.7, abs(V.y) + bend.x);
+    vec3 body = finish(waterFog(), 1.0).rgb;
+    vec3 seen = mix(body, above * vec3(0.78, 0.94, 1.0), opening);
+    gl_FragColor = vec4(mix(seen, body, 1.0 - exp(-dist * 0.03)), 1.0);
+  } else if (water && n.y > 0.5) {
+    vec2 bend = n.xz * 0.3 / (1.0 + dist * 0.1);
+    vec3 behind = texture2D(uScene, clamp(screen + bend, 0.002, 0.998)).rgb * vec3(0.68, 0.86, 0.93);
+    float keep = clamp(fresnel * 1.2 + 0.18 + smoothstep(uFar * 0.5, uFar, dist), 0.0, 1.0);
+    gl_FragColor = vec4(mix(behind, gl_FragColor.rgb, keep), 1.0);
+  }
 }`;
 
 export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene, map: THREE.Texture, far: number) {
@@ -182,7 +204,7 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     uWater: { value: new THREE.Vector4(col / ATLAS_COLS, 1 - (row + 1) / ATLAS_ROWS, (col + 1) / ATLAS_COLS, 1 - row / ATLAS_ROWS) },
     uSun: { value: new THREE.Vector3() }, uLightDir: { value: new THREE.Vector3() },
     uLightColor: color(), uZenith: color(), uHorizon: color(), uAmbient: color(),
-    uTime: { value: 0 }, uUnder: { value: 0 }, uNight: { value: 0 }, uFar: { value: far }, uClipY: { value: -1000 },
+    uTime: { value: 0 }, uMirror: { value: 0 }, uScene: { value: null as unknown as THREE.Texture }, uUnder: { value: 0 }, uNight: { value: 0 }, uFar: { value: far }, uClipY: { value: -1000 },
   };
   const material = (options: object) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: TERRAIN, ...options });
   const solid = material({});
@@ -198,6 +220,8 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   dome.frustumCulled = false;
   scene.add(dome);
   scene.fog = null;
+  scene.background = null; // the dome is the sky, and a background would wipe the second pass
+  let grab: THREE.FramebufferTexture | undefined;
 
   // layers: 0 everything, 1 glass and water, 2 shadow casters
   const sunCamera = new THREE.OrthographicCamera(-AREA, AREA, AREA, -AREA, 1, 320);
@@ -269,8 +293,22 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
       uniforms.uClipY.value = -1000;
       dome.position.copy(camera.position);
     }
+    uniforms.uMirror.value = !under && camera.position.y > WATER_Y ? 1 : 0;
     renderer.setRenderTarget(null);
+    // first everything solid, then keep a copy of it for the water to bend
+    camera.layers.set(0);
     renderer.render(scene, camera);
+    if (!grab || grab.image.width !== size.x || grab.image.height !== size.y) {
+      grab?.dispose();
+      grab = new THREE.FramebufferTexture(size.x, size.y);
+      uniforms.uScene.value = grab;
+    }
+    renderer.copyFramebufferToTexture(grab);
+    camera.layers.set(1);
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    camera.layers.enableAll();
   }
   return { solid, clear, render, uniforms };
 }

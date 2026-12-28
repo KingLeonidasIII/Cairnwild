@@ -24,7 +24,7 @@ export function createFarTerrain(scene: THREE.Scene, uniforms: object, seed: num
       varying float vTile;
       varying vec3 vWorld;
       void main() {
-        if (vWorld.y < uClipY) discard;
+        if (vWorld.y < uClipY || uUnder > 0.5) discard;
         vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
         vec2 chunk = floor((vWorld.xz - n.xz * 0.2) / ${CHUNK}.0);
         if (texture2D(uMask, (chunk + 0.5) / ${MASK}.0).r > 0.5) discard;
