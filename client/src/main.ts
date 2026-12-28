@@ -180,6 +180,8 @@ function animateFalls(dt: number) {
     f.object.position.y = Math.max(f.to, y);
     if (y > f.to) continue;
     airborne.delete(f.key);
+    const [bx, by, bz] = f.key.split(',').map(Number);
+    ambience.play('place', BLOCKS[world.get(bx, by, bz)].name, Math.hypot(bx - player.x, bz - player.z));
     build(f.x, f.z);
     scene.remove(f.object);
     f.object.geometry.dispose();
@@ -196,6 +198,7 @@ function breakBlock() {
   const hit = target();
   if (!hit || hit.cell[1] < 1) return;
   const [x, y, z] = hit.cell;
+  ambience.play('break', BLOCKS[world.get(x, y, z)].name);
   hud.collect(world.get(x, y, z));
   world.set(x, y, z, 0);
   room?.send({ t: 'set', x, y, z, id: 0 });
@@ -222,6 +225,7 @@ function placeBlock() {
   world.set(x, y, z, id);
   if (collides(world.get, player.x, player.y, player.z)) return world.set(x, y, z, previous);
   hud.used(id);
+  ambience.play('place', BLOCKS[id].name);
   physics?.wake(x, y, z);
   room?.send({ t: 'set', x, y, z, id });
   changed(x, z);
@@ -252,7 +256,7 @@ function turn(dx: number, dy: number, speed: number) {
   pitch = Math.max(-1.55, Math.min(1.55, pitch - dy * speed));
 }
 
-const ambience = createAmbience();
+const ambience = createAmbience(world.get);
 menu.addEventListener('click', () => { ambience.start(); setRunning(true); capture(); });
 pauseButton.addEventListener('click', () => { document.exitPointerLock?.(); setRunning(false); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !hud.open) setRunning(false); });
@@ -429,7 +433,7 @@ renderer.setAnimationLoop((now: number) => {
   const eye = world.get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z));
   const { region } = column(seed, Math.floor(player.x), Math.floor(player.z));
   const under = BLOCKS[eye].shape === 'liquid';
-  ambience.update(region, under, running);
+  ambience.update(region, under, running, player, time);
   lighting.render(camera, time, now / 1000, under, [MOODS[region][0], MOODS[region][1]]);
 });
 }
