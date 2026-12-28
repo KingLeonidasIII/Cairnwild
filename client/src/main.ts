@@ -331,6 +331,7 @@ let health = (!room && saved?.player.health) || MAX_HEALTH;
 let time = room?.welcome.time ?? saved?.time ?? 0.1;
 let peak = player.y, rest = 0, sinceSave = 0;
 const hearts = document.createElement('div');
+hearts.id = 'hearts';
 hearts.style.cssText = 'position:fixed;bottom:60px;left:50%;transform:translateX(-50%);color:#ff6f61;text-shadow:0 1px 2px #000;pointer-events:none;white-space:nowrap';
 document.body.append(hearts);
 
