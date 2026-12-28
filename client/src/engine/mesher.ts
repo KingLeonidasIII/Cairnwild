@@ -132,6 +132,8 @@ export function mesh(get: GetBlock, sx: number, sy: number, sz: number, light?: 
           if (d[1] === 1 && tall.some((h) => h < 1)) hidden = false;
         }
       }
+      // leaves have gaps: keep what is behind them, and one face between two leaf blocks
+      if (BLOCKS[n].pattern === 'leaf') hidden = b.pattern === 'leaf' && d[0] + d[1] + d[2] < 0;
       if (hidden) continue;
       // the water surface also needs an underside, seen when diving
       if (liquid && d[1] === 1) {

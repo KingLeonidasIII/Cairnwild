@@ -90,7 +90,7 @@ const TERRAIN = `${COMMON}
 uniform sampler2D map, uShadowMap, uReflection;
 uniform mat4 uShadowMatrix;
 uniform vec4 uWater;
-uniform vec2 uRes;
+uniform vec2 uRes, uTexel;
 uniform float uFar, uClipY;
 varying vec2 vUv;
 varying vec3 vLight, vWorld;
@@ -114,10 +114,21 @@ void main() {
   float dist = length(toEye);
   vec3 V = toEye / dist;
 
-  float direct = max(dot(n, uLightDir), 0.0) * smoothstep(0.2, 0.7, vLight.r);
+  // relief: treat bright texels as raised, so the sun catches every stone and board
+  vec3 dp1 = dFdx(vWorld), dp2 = dFdy(vWorld);
+  vec2 duv1 = dFdx(vUv), duv2 = dFdy(vUv);
+  vec3 across = cross(dp2, n), along = cross(n, dp1);
+  vec3 T = across * duv1.x + along * duv2.x, B = across * duv1.y + along * duv2.y;
+  vec3 weights = vec3(0.3, 0.55, 0.15);
+  float gx = dot(texture2D(map, vUv + vec2(uTexel.x, 0.0)).rgb - texture2D(map, vUv - vec2(uTexel.x, 0.0)).rgb, weights);
+  float gy = dot(texture2D(map, vUv + vec2(0.0, uTexel.y)).rgb - texture2D(map, vUv - vec2(0.0, uTexel.y)).rgb, weights);
+  float bump = tex.a > 0.9 ? 1.1 * (1.0 - smoothstep(12.0, 30.0, dist)) : 0.0;
+  vec3 surface = normalize(n - (normalize(T + 1e-6) * gx + normalize(B + 1e-6) * gy) * bump);
+
+  float direct = max(dot(surface, uLightDir), 0.0) * step(0.0, dot(n, uLightDir)) * smoothstep(0.2, 0.7, vLight.r);
   if (direct > 0.0) direct *= sunlight(n);
   // ambient comes from the sky above and warm bounce from below
-  vec3 ambient = uAmbient * mix(vec3(0.75, 0.65, 0.55), vec3(1.0), n.y * 0.5 + 0.5);
+  vec3 ambient = uAmbient * mix(vec3(0.75, 0.65, 0.55), vec3(1.0), surface.y * 0.5 + 0.5);
   vec3 light = ambient * vLight.r + uLightColor * direct + vec3(1.5, 0.95, 0.5) * vLight.g + 0.015;
   vec3 c = tex.rgb * light;
   float alpha = tex.a;
@@ -158,10 +169,16 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   const target = new THREE.WebGLRenderTarget(SHADOW, SHADOW, { depthTexture: new THREE.DepthTexture(SHADOW, SHADOW) });
   const reflection = new THREE.WebGLRenderTarget(512, 512);
   const water = blockId('water'), col = water % ATLAS_COLS, row = Math.floor(water / ATLAS_COLS);
+  // smaller copies stop far blocks from shimmering; tiles are a power of two, so they never bleed
+  map.generateMipmaps = true;
+  map.minFilter = THREE.NearestMipmapLinearFilter;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+  const image = map.image as { width: number; height: number };
   const color = () => ({ value: new THREE.Color() });
   const uniforms = {
     map: { value: map }, uShadowMap: { value: target.depthTexture }, uReflection: { value: reflection.texture },
-    uShadowMatrix: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() },
+    uShadowMatrix: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uTexel: { value: new THREE.Vector2(1 / image.width, 1 / image.height) },
     uWater: { value: new THREE.Vector4(col / ATLAS_COLS, 1 - (row + 1) / ATLAS_ROWS, (col + 1) / ATLAS_COLS, 1 - row / ATLAS_ROWS) },
     uSun: { value: new THREE.Vector3() }, uLightDir: { value: new THREE.Vector3() },
     uLightColor: color(), uZenith: color(), uHorizon: color(), uAmbient: color(),

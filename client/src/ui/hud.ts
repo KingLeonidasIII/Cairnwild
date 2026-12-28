@@ -1,5 +1,6 @@
 import { BLOCKS, blockId } from '../../../shared/src/blocks.ts';
 import { RECIPES, canCraft, craft, type Save } from '../../../shared/src/rules.ts';
+import { TILE } from '../engine/textures.ts';
 import { ATLAS_COLS } from '../engine/mesher.ts';
 
 const CSS = `
@@ -22,8 +23,8 @@ export function createHud(atlas: HTMLCanvasElement, onClose: () => void) {
   const items = BLOCKS.filter((b) => b.id && b.shape !== 'liquid');
   const icons = items.map((b) => {
     const c = document.createElement('canvas');
-    c.width = c.height = 16;
-    c.getContext('2d')!.drawImage(atlas, (b.id % ATLAS_COLS) * 16, Math.floor(b.id / ATLAS_COLS) * 16, 16, 16, 0, 0, 16, 16);
+    c.width = c.height = TILE;
+    c.getContext('2d')!.drawImage(atlas, (b.id % ATLAS_COLS) * TILE, Math.floor(b.id / ATLAS_COLS) * TILE, TILE, TILE, 0, 0, TILE, TILE);
     return [b.id, c.toDataURL()] as const;
   });
   const icon = new Map(icons);

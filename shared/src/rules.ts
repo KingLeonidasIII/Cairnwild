@@ -7,7 +7,15 @@ const recipe = (out: string, count: number, ...needs: [string, number][]): Recip
 export const RECIPES: Recipe[] = [
   ...['amber', 'silverbark', 'darkpine'].flatMap((t) =>
     [recipe(`${t} planks`, 4, [`${t} trunk`, 1]), recipe(`${t} slab`, 6, [`${t} planks`, 3])]),
-  ...['willow', 'blossom', 'jungle', 'thorn', 'charred'].map((t) => recipe('amber planks', 3, [`${t} trunk`, 1])),
+  ...['willow', 'blossom', 'jungle', 'thorn', 'charred'].map((t) => recipe(`${t} planks`, 4, [`${t} trunk`, 1])),
+  recipe('cobble', 4, ['gravel', 4]), recipe('mossy cobble', 1, ['cobble', 1], ['tuftgrass', 1]),
+  ...['slate', 'chalk', 'basalt'].map((n) => recipe(`polished ${n}`, 4, [n, 4])),
+  recipe('chalk brick', 4, ['chalk', 4]), recipe('basalt brick', 4, ['basalt', 4]), recipe('sandstone brick', 4, ['sandstone', 4]),
+  recipe('mossy slate brick', 1, ['slate brick', 1], ['tuftgrass', 1]), recipe('white cloth', 1, ['reeds', 3]),
+  ...([['red', 'ember poppy'], ['blue', 'marsh orchid'], ['green', 'fern grass'], ['yellow', 'sunwort'], ['black', 'charred trunk']] as const)
+    .map(([c, dye]) => recipe(`${c} cloth`, 1, ['white cloth', 1], [dye, 1])),
+  recipe('copper block', 1, ['copper vein', 4]), recipe('ember block', 1, ['ember ore', 4]), recipe('crystal block', 1, ['tide crystal', 4]),
+  recipe('bookshelf', 1, ['amber planks', 4], ['reeds', 2]), recipe('crate', 1, ['amber planks', 4]), recipe('hay bale', 1, ['dry grass', 6]),
   recipe('slate slab', 6, ['slate', 3]), recipe('slate brick', 4, ['slate', 4]),
   recipe('slate brick slab', 6, ['slate brick', 3]), recipe('sandstone', 1, ['pale sand', 4]),
   recipe('sandstone slab', 6, ['sandstone', 3]), recipe('clay brick', 1, ['clay', 2]),

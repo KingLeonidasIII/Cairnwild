@@ -50,6 +50,12 @@ add('cube', 'bark', 'charred trunk:#2a2224,cactus:#4f8a4c');
 add('cross', 'plant', 'dune grass:#c9b36a,dry grass:#9a7446,fern grass:#3f9a48,marsh orchid:#8fd0e8,petal bloom:#ff8fbe,ember poppy:#ff6a3a');
 add('cross', 'plant', 'frost crystal:#bfe9ff,rose crystal:#ff9fd8', 11);
 
+add('cube', 'noise', 'cobble:#83858b,mossy cobble:#7f8580,polished slate:#6a7181,polished chalk:#dedbd0,polished basalt:#3d3b45');
+add('cube', 'brick', 'chalk brick:#d5d1c4,basalt brick:#46434f,sandstone brick:#c9a86f,mossy slate brick:#66735f');
+add('cube', 'planks', 'willow planks:#8d8256,blossom planks:#d68f9a,jungle planks:#a8704a,thorn planks:#b9854f,charred planks:#453c3d');
+add('cube', 'noise', 'white cloth:#e6e3dc,red cloth:#b23f3f,blue cloth:#3f63b0,green cloth:#4f8a46,yellow cloth:#dcb23c,black cloth:#2e2d33');
+add('cube', 'noise', 'copper block:#c9764a,ember block:#e0662f,crystal block:#5fb4e8,bookshelf:#a9743f,crate:#b0804a,hay bale:#d1ab45');
+
 export const blockId = (name: string): number => {
   const b = BLOCKS.find((b) => b.name === name);
   if (!b) throw new Error(`unknown block ${name}`);

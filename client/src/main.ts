@@ -5,6 +5,7 @@ import { collides, EYE, step, type Player } from './game/player.ts';
 import { createWorld, raycast } from './game/world.ts';
 import { createLighting } from './engine/lighting.ts';
 import { createPhysics } from '../../shared/src/physics.ts';
+import { applyPack } from './engine/pack.ts';
 import { chunkLight } from './engine/light.ts';
 import { createHud } from './ui/hud.ts';
 import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
@@ -36,6 +37,7 @@ const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 200);
 camera.rotation.order = 'YXZ';
 
 const atlas = drawAtlas();
+await applyPack(atlas);
 const map = new THREE.CanvasTexture(atlas);
 map.magFilter = map.minFilter = THREE.NearestFilter;
 map.generateMipmaps = false;

@@ -49,3 +49,9 @@ If the build fails, the Logs page shows why. Running `npm run build` in a Codesp
 ## Limits
 
 Movement and health run on each player's device, so rooms are meant for friends.
+
+## Texture credit
+
+Many block textures come from [REFI Textures](https://github.com/MysticTempest/REFI_Textures) by MysticTempest,
+licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Changes: some are recoloured or layered.
+Those adapted textures are shared under the same license.

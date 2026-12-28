@@ -1,38 +1,44 @@
 import { BLOCKS, blockId, type Block } from '../../../shared/src/blocks.ts';
 import { ATLAS_COLS, ATLAS_ROWS, EXTRA, TILES } from './mesher.ts';
 
+export const TILE = 16;
+type Px = [color: string, tone: number, alpha: number]; // tone: -3 darkest … 2 lightest
+
 const hash = (x: number, y: number, s: number) => {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s + 1, 1274126177);
   h = Math.imul(h ^ (h >>> 13), 1103515245);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-type Px = [color: string, tone: number, alpha: number]; // tone: -2 darkest … 2 lightest
+const wrap = (v: number, n = 16) => ((v % n) + n) % n;
 
-const wrap = (v: number) => ((v % 16) + 16) % 16;
-const clamp = (t: number) => Math.max(-2, Math.min(2, t));
+// Hand-placed 16x16 pixel art. Digits run from 0 (darkest) to 5 (lightest); all of them tile.
+const art = (rows: string) => rows.trim().split(/\s+/);
+const COBBLE = art(`
+4554104555410455 4433204443320443 3322103333210332 1111004222100211 0455541011045100 4544432004554430 4433321045443320 3432210043333210
+1221100032222100 0110455401110045 4104544320455414 5424433210454304 4313322104433203 3202221004322102 2101110001211001 1044100455100440`);
+const SOIL = art(`
+3342233113342233 2234411332255411 4423322244132233 1155243311324422 3322331142223311 2233114433155322 4411223322233144 2233552211442233
+3322233344332211 1144322255113342 2233115533224423 5522443311331122 3311332244225533 2244221133113322 4433335522442211 1122112233334455`);
+const GRASS = art(`
+3342343243233423 4233224334422332 2344332423343243 3423443342234334 2334233433423422 4243342243344233 3332423324233344 2423334432432323
+3344232343324432 4233443234243243 2324324423432334 3443233342334423 3232442334243342 4334323423422433 2243234332334224 3424342244343332`);
+const STONE = art(`
+3333222233344433 3344433333322233 2233333444333322 3333222333333333 4443333322233344 3332233333344433 2333344433322233 3333333322233333
+3222333333333444 3333334443332223 4433322233333333 3333333333444332 2223344433222333 3333322233333344 3444333333322233 3333333444333333`);
+const SAND = art(`
+4443444434444344 4344443444454443 4444544443444444 3444444444443444 4444344454444445 4544444443444344 4443444444444444 4444445444345444
+4344444344444443 4444443444445444 5444344444344444 4443444445444434 4444444434444444 4434454444443445 4444444444544444 3444443444444434`);
+const PLANKS = art(`
+4455444445554444 3332233333334423 3323333222333333 1111111011111111 4444455544444455 3343333333022333 2233333443033322 1111111111011111
+4554444444445554 3333322330333333 3344333320233443 1111111101111111 4444445555444444 3022333333333223 3033344332233333 1011111111111111`);
+const BARK = art(`
+4310431204310421 4310431204310431 3210421304200431 4320431204310321 4310321104310421 4310420204210421 3200431203200431 4310431204310430
+4210431104310421 4310320204320421 4310421304310321 3200431204200431 4310431203100421 4320421204310431 4310431104310420 4210321204310421`);
+const LEAF = art(`
+44.3314.2554.321 3321.2254432.443 .221454.3221.332 45.1332.111454.2 33224421.4433215 2.113.314332.114 .454.2243221554. 4332155.11.4432.
+322.4432.4553221 11.433214432.11. 554.2211.3214454 4332.1.455.13322 221.45544321.2.1 .11433321.1.4453 45.3221..554332. 33.21.4433221.44`);
 
-/** Fine grain: mostly gentle steps, in short horizontal runs. */
-function fine(x: number, y: number, seed: number): number {
-  const r = hash(x, y, seed) * 0.55 + hash(wrap(x + (y % 3)) >> 1, y, seed + 11) * 0.45;
-  return r < 0.2 ? -1 : r > 0.8 ? 1 : r > 0.5 ? 0.4 : -0.3;
-}
-
-/** Rounded cobbles with dark gaps, lit from the top left. Tiles. */
-function cobble(x: number, y: number, seed: number): number {
-  let best = 99, second = 99, lit = 0, id = 0;
-  for (let i = 0; i < 12; i++) {
-    let dx = wrap(x - ((i % 3) * 5.33 + ((i / 3) % 2 | 0) * 2.6 + hash(i, 1, seed) * 2.5));
-    let dy = wrap(y - (Math.floor(i / 3) * 4 + hash(i, 2, seed) * 2));
-    if (dx > 8) dx -= 16;
-    if (dy > 8) dy -= 16;
-    const d = Math.hypot(dx * 0.85, dy);
-    if (d < best) { second = best; best = d; lit = dx + dy; id = i; }
-    else if (d < second) second = d;
-  }
-  if (second - best < 0.75) return -2;
-  const stone = hash(id, 3, seed) < 0.4 ? -0.5 : 0.3;
-  return clamp(stone + (lit < -1.5 ? 1 : lit > 2 ? -0.8 : 0) + fine(x, y, seed) * 0.4);
-}
+const from = (map: string[], x: number, y: number) => Number(map[wrap(y)][wrap(x)]) - 3;
 
 function plant(b: Block, x: number, y: number): Px {
   const hole: Px = [b.color, 0, 0], green = '#5b9447';
@@ -62,108 +68,119 @@ function plant(b: Block, x: number, y: number): Px {
 }
 
 function paint(b: Block, x: number, y: number): Px {
-  const c = b.color, s = b.id, edge = Math.min(x, y, 15 - x, 15 - y), stone = '#77797d';
-  if (b.shape === 'liquid') return [c, fine(x >> 2, y, s), 0.65];
-  switch (b.pattern) {
-    case 'plant': return plant(b, x, y);
-    case 'brick': {
-      // slate bricks are big dressed blocks; clay bricks are small
-      const big = b.name.startsWith('slate'), h = big ? 8 : 4;
-      const row = Math.floor(y / h), bx = (x + (row % 2) * (big ? 8 : 4)) % (big ? 16 : 8);
-      if (y % h === h - 1 || bx === (big ? 15 : 7)) return big ? [c, -2, 1] : ['#b7aa9d', fine(x, y, s), 1];
-      const own = hash(((x + (row % 2) * 4) >> 3) % 2, row, s) - 0.5;
-      const bevel = y % h === 0 || bx === 0 ? 1 : y % h === h - 2 ? -0.8 : 0;
-      return [c, clamp(own + bevel + fine(x, y, s) * 0.7), 1];
-    }
-    case 'planks': {
-      const row = y >> 2, joint = (row * 7 + 3) % 16;
-      if (y % 4 === 3) return [c, -2, 1];
-      if (x === joint) return [c, -1.3, 1];
-      const run = hash(wrap(x + row * 5) >> 2, y, s) - 0.5;
-      return [c, clamp(run * 1.6 + (y % 4 === 0 ? 0.6 : 0) + (hash(row, 0, s) - 0.5)), 1];
-    }
-    case 'bark': {
-      if (b.name.startsWith('silverbark')) {
-        const mark = hash((x + y * 5 % 16) >> 2, y >> 1, s) < 0.13 && y % 2 === 0;
-        return mark ? ['#4a4743', fine(x, y, s), 1] : [c, fine(x, y, s) * 0.6 + 0.4, 1];
-      }
-      const wx = wrap(x + (noiseStep(y, s) - 1));
-      const ridge = [0.8, 0, -1.6, 0.3, 1, -0.4, -1.8, 0, 0.8, -0.2, -1.5, 0.4, 1, 0, -0.6, -1.7][wx];
-      return [c, clamp(ridge + fine(x, y, s) * 0.5), 1];
-    }
-    case 'leaf': return [c, clamp(cobble(x, y, s) * 0.5 + fine(x, y, s)), 1];
-    case 'thatch': return [c, clamp(fine(y, x, s) + (y % 8 === 7 ? -1.5 : 0)), 1];
-    case 'glass': {
-      if (b.light) {
-        if (edge < 2 || x === 7 || x === 8) return ['#54463a', edge === 0 ? -1 : fine(x, y, s), 1];
-        return [c, Math.abs(x - (x < 8 ? 4.5 : 10.5)) + Math.abs(y - 7.5) < 4 ? 2 : 0.4, 1];
-      }
-      if (edge === 0) return [c, x === 0 || y === 0 ? 1.5 : 0, 0.85];
-      const glint = (x + y === 7 && x > 1 && y > 1) || (x + y === 23 && x > 9);
-      return [c, glint ? 2 : 0, glint ? 0.75 : 0.16];
-    }
-    case 'ore': {
-      if (b.light) return edge === 0 ? [c, -2, 1] : [c, Math.abs(x - 7.5) + Math.abs(y - 7.5) < 4 ? 1.5 : fine(x, y, s), 1];
-      for (const [ox, oy] of [[4, 4], [11, 5], [6, 11], [12, 12]]) {
-        const d = Math.abs(x - ox) + Math.abs(y - oy) * 1.4;
-        if (d <= 2.5) return [c, x + y < ox + oy ? 1.5 : x + y > ox + oy + 1 ? -1 : 0, 1];
-        if (d <= 3.5) return [stone, -1.3, 1];
-      }
-      return [stone, fine(x, y, s), 1];
-    }
+  const c = b.color, s = b.id, name = b.name, edge = Math.min(x, y, 15 - x, 15 - y);
+  const grit = hash(x, y, s);
+  // blocks sharing a drawing start at different pixels, so they do not look stamped
+  const shifted = (map: string[]) => from(map, x + s * 5, y + s * 3);
+  if (b.shape === 'liquid') return [c, from(STONE, x, y * 2), 0.65];
+  if (b.shape === 'cross') return plant(b, x, y);
+  if (b.pattern === 'glass') {
+    if (b.light) return edge < 2 || x === 7 || x === 8 ? ['#54412f', edge === 0 ? -2 : 0, 1]
+      : [c, Math.abs(x - (x < 8 ? 4.5 : 10.5)) + Math.abs(y - 7.5) < 4 ? 2 : grit < 0.4 ? 0 : 1, 1];
+    if (edge === 0) return [c, x === 0 || y === 0 ? 2 : 0, 0.9];
+    const glint = (x + y === 6 && x > 1 && y > 1) || (x + y === 8 && x > 2 && y > 2);
+    return [c, glint ? 2 : 0, glint ? 0.8 : 0.14];
   }
-  if (b.name === 'gravel') return [c, cobble(x, y, s), 1];
-  if (b.name === 'mossy slate') {
-    const t = cobble(x, y, s), moss = hash(x >> 1, y >> 1, s) < (t < -1 ? 0.55 : 0.18) && hash(x, y, s + 2) < 0.85;
-    return [moss ? '#788a50' : stone, moss ? fine(x, y, s) : t, 1];
+  if (b.pattern === 'ore') {
+    if (b.light) return edge === 0 ? [c, -2, 1] : [c, from(COBBLE, x, y) + 1, 1];
+    for (const [ox, oy] of [[4, 3], [11, 6], [5, 11], [12, 13]]) {
+      const dx = x - ox, dy = y - oy;
+      if (Math.abs(dx) + Math.abs(dy) <= 2) return [c, dx + dy < 0 ? 2 : dx + dy > 0 ? -1 : 0, 1];
+      if (Math.abs(dx - 1) + Math.abs(dy - 1) <= 2) return ['#7d7f84', -2, 1];
+    }
+    return ['#7d7f84', from(STONE, x, y), 1];
   }
-  if (b.name.startsWith('slate') || b.name === 'basalt') return [c, fine(x, y, s), 1];
-  if (b.name.startsWith('sandstone'))
-    return [c, y === 0 ? 1 : y === 5 || y === 11 || y === 15 ? -1 : fine(x, y, s) * 0.6, 1];
-  if (b.name === 'snow' || b.name === 'chalk') return [c, fine(x, y, s) * 0.45, 1];
-  // soil, sand and turf: speckled, with a few pale grits in the soil
-  if ((b.name === 'loam' || b.name === 'clay') && hash(x, y, s + 4) < 0.05) return ['#b9a38c', fine(x, y, s), 1];
-  const wild = hash(x, y, s + 9);
-  return [c, clamp(fine(x, y, s) + (wild < 0.1 ? -1 : wild > 0.92 ? 0.8 : 0)), 1];
+  if (name.startsWith('polished') || /^(copper|ember|crystal) block$/.test(name)) {
+    if (edge === 0) return [c, x === 0 || y === 0 ? 2 : -2, 1];
+    return [c, from(SAND, x + 3, y) + (x + y === 11 || x + y === 12 ? 1 : 0) - 1 + (name.startsWith('polished') && grit < 0.2 ? -1 : 0), 1];
+  }
+  if (name.includes('brick')) {
+    const big = /slate|basalt|chalk|sandstone/.test(name), h = big ? 8 : 4, w = big ? 16 : 8;
+    const row = Math.floor(y / h), moved = x + (row % 2) * (w / 2), bx = moved % w;
+    const moss = name.startsWith('mossy') && from(SOIL, x, y + 5) > 0;
+    if (y % h === h - 1 || bx === w - 1) return big ? [moss ? '#728c48' : c, -3, 1] : ['#c2b5a8', from(SAND, x, y) - 1, 1];
+    const own = hash(Math.floor(moved / w) % (16 / w), row, s) < 0.4 ? -1 : 0;
+    const bevel = y % h === 0 || bx === 0 ? 1 : y % h === h - 2 || bx === w - 2 ? -1 : 0;
+    return [moss ? '#728c48' : c, own + bevel + (grit < 0.18 ? -1 : grit > 0.85 ? 1 : 0), 1];
+  }
+  if (name === 'bookshelf') {
+    if (edge === 0 || y === 7 || y === 8) return [c, from(PLANKS, x, y), 1];
+    const book = (x + (y >> 3) * 3) >> 1;
+    if (y % 8 < 1 + Math.floor(hash(book, y >> 3, 9) * 2)) return ['#33241c', -1, 1];
+    return [['#b0473d', '#3f709c', '#5f8a42', '#c4943c'][Math.floor(hash(book, y >> 3, 3) * 4)], (x + (y >> 3) * 3) % 2 ? -1 : 1, 1];
+  }
+  if (name === 'crate') return edge < 2 || x === y || x === y + 1 ? [c, edge === 0 ? -2 : edge === 1 ? 1 : 0, 1] : [c, from(PLANKS, y, x) - 1, 1];
+  if (b.pattern === 'planks') return [c, from(PLANKS, x + (s % 4) * 4, y), 1];
+  if (b.pattern === 'bark') {
+    if (name.startsWith('silverbark')) return (y % 5 === 2 && hash(x >> 2, y, s) < 0.3) || (y % 5 === 3 && hash(x >> 2, y - 1, s) < 0.15)
+      ? ['#4a4642', grit < 0.5 ? 0 : 1, 1] : [c, from(SAND, x, y) - (grit < 0.12 ? 1 : 0), 1];
+    return [c, from(BARK, x, y + s), 1];
+  }
+  if (b.pattern === 'leaf') {
+    const ch = LEAF[wrap(y + s * 3)][wrap(x + s * 5)];
+    return ch === '.' ? [c, -3, 0] : [c, Number(ch) - 3, 1];
+  }
+  if (name === 'thatch' || name === 'hay bale') {
+    if (name === 'hay bale' && (y === 3 || y === 4 || y === 11 || y === 12)) return ['#94503a', y % 8 === 3 ? 1 : -1, 1];
+    return [c, from(BARK, x, y) * 0.7, 1];
+  }
+  if (name.endsWith('cloth')) return [c, ((x + y) % 2 ? -0.5 : 0.3) + (grit < 0.12 ? -0.7 : grit > 0.9 ? 0.6 : 0), 1];
+  if (name === 'gravel' || name === 'clay' || name.includes('cobble')) {
+    const t = shifted(COBBLE);
+    if (name === 'clay') return [c, from(SOIL, x, y) * 0.5, 1];
+    return name.startsWith('mossy') && from(SOIL, x + 6, y) > 0 ? ['#749345', t, 1] : [c, t, 1];
+  }
+  if (name === 'magma rock') return from(COBBLE, x, y) > -1 ? ['#3b2b2b', from(COBBLE, x, y) - 1, 1] : [c, 2, 1];
+  if (name.startsWith('sandstone')) return [c, y === 0 ? 2 : y === 4 || y === 10 ? -2 : y === 15 ? -1 : from(SAND, x, y) - 1, 1];
+  if (name === 'mossy slate' && from(SOIL, x, y) > 0) return ['#739048', from(GRASS, x, y), 1];
+  if (/slate|chalk|basalt|cinder|ice/.test(name)) return [c, from(STONE, x, y) + (grit < 0.1 ? -1 : grit > 0.93 ? 1 : 0), 1];
+  if (name.endsWith('turf')) return [c, from(GRASS, x, y) + (grit < 0.07 ? -1 : grit > 0.94 ? 1 : 0), 1];
+  if (name.includes('sand') || name === 'snow') return [c, shifted(SAND) * (name === 'snow' ? 0.5 : 1), 1];
+  // soil, peat and ash, with a few pale stones
+  if (hash(x >> 1, y, s + 4) < 0.035 && !name.includes('clay')) return ['#a89a8c', x % 2 ? -1 : 1, 1];
+  return [c, shifted(SOIL), 1];
 }
-
-const noiseStep = (y: number, seed: number) => Math.floor(hash(y >> 2, 0, seed) * 3);
 
 /** RGBA pixels of one 16x16 tile. */
 export function tilePixels(tile: number): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(16 * 16 * 4);
+  const out = new Uint8ClampedArray(TILE * TILE * 4);
   const b = BLOCKS[tile < BLOCKS.length ? tile : EXTRA[tile - BLOCKS.length]];
   const loam = BLOCKS[blockId('loam')];
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
     let px: Px;
     if (tile < BLOCKS.length) px = paint(b, x, y);
-    else if (b.name.endsWith('turf'))
-      px = y < 3 + Math.floor(hash(x, 0, b.id) * 3) ? paint(b, x, y) : paint(loam, x, y);
-    else {
+    else if (b.name.endsWith('turf')) {
+      const hang = 3 + Math.floor(hash(x, 0, b.id) * 2) + (hash(x, 1, b.id) < 0.25 ? 2 : 0);
+      px = y < hang ? paint(b, x, y) : paint(loam, x, y);
+      if (y === hang) px = [px[0], -3, 1];
+    } else {
       const ring = Math.floor(Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)));
-      px = ring === 7 ? [b.color, x < y ? 0 : -1, 1] : ['#cfa574', ring % 2 ? -1 : 1, 1];
+      px = ring === 7 ? [b.color, from(BARK, x + y, 0), 1] : ['#c2975f', ring % 2 ? -1 : hash(x, y, 2) < 0.2 ? 0 : 1, 1];
     }
-    // muted colours: pull each one a little toward grey, then step it gently
-    const [, tone, alpha] = px;
-    const n = parseInt(px[0].slice(1), 16);
-    const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-    const grey = rgb[0] * 0.3 + rgb[1] * 0.6 + rgb[2] * 0.1;
-    const keep = b.light || b.pattern === 'plant' ? 1 : b.name.includes('slate') && b.name !== 'mossy slate' ? 0.4 : 0.82;
-    const [r, g, bl] = rgb.map((v) => (grey + (v - grey) * keep) * (1 + tone * 0.11));
-    out.set([r + tone * 2, g + tone, bl - tone, alpha * 255], (y * 16 + x) * 4);
+    // stone reads better as a near-neutral grey than as blue
+    if (/slate|cobble/.test(b.name) || px[0] === '#7d7f84') {
+      const v = parseInt(px[0].slice(1), 16);
+      if (((v >> 16) & 255) <= (v & 255)) {
+        const g = Math.round(((v >> 16) & 255) * 0.3 + ((v >> 8) & 255) * 0.6 + (v & 255) * 0.1);
+        px = [`#${[g + 3, g + 1, g - 1].map((c) => c.toString(16).padStart(2, '0')).join('')}`, px[1], px[2]];
+      }
+    }
+    const tone = Math.max(-3, Math.min(2, px[1])), n = parseInt(px[0].slice(1), 16), light = 1 + tone * (tone < 0 ? 0.135 : 0.12);
+    out.set([((n >> 16) & 255) * light + tone * 3, ((n >> 8) & 255) * light + tone,
+      (n & 255) * light - tone * 2, px[2] * 255], (y * TILE + x) * 4);
   }
   return out;
 }
 
 export function drawAtlas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = ATLAS_COLS * 16;
-  canvas.height = ATLAS_ROWS * 16;
+  canvas.width = ATLAS_COLS * TILE;
+  canvas.height = ATLAS_ROWS * TILE;
   const ctx = canvas.getContext('2d')!;
   for (let t = 1; t < TILES; t++) {
-    const image = ctx.createImageData(16, 16);
+    const image = ctx.createImageData(TILE, TILE);
     image.data.set(tilePixels(t));
-    ctx.putImageData(image, (t % ATLAS_COLS) * 16, Math.floor(t / ATLAS_COLS) * 16);
+    ctx.putImageData(image, (t % ATLAS_COLS) * TILE, Math.floor(t / ATLAS_COLS) * TILE);
   }
   return canvas;
 }
