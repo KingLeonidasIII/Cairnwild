@@ -387,6 +387,12 @@ function updateHealth(dt: number) {
   }
 }
 
+// coordinates, counted from the spawn point
+const origin = world.spawn();
+const coords = document.createElement('div');
+coords.id = 'coords';
+coords.style.cssText = 'position:fixed;top:calc(12px + env(safe-area-inset-top));left:112px;padding:8px 14px;border-radius:14px;background:#111b1ee0;color:#f6ecd2;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none';
+document.body.append(coords);
 let last = performance.now();
 renderer.setAnimationLoop((now: number) => {
   const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
@@ -409,6 +415,8 @@ renderer.setAnimationLoop((now: number) => {
     sinceSave += dt;
     if (sinceSave > 10) { sinceSave = 0; autosave(); }
   }
+  coords.hidden = !running;
+  coords.textContent = 'X ' + (Math.floor(player.x) - Math.floor(origin.x)) + '   Z ' + (Math.floor(player.z) - Math.floor(origin.z));
   animateFalls(dt);
   stream(player.x, player.z);
   distant.update(player, drawn);
