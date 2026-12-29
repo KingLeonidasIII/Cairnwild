@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createAvatar, weaponModel } from './avatar.ts';
 import type { Save } from '../../../shared/src/rules.ts';
 
-export interface Welcome { code: string; seed: number; time: number; creative: boolean; edits: Save['edits']; counts: [number, number][] }
+export interface Welcome { id: number; code: string; seed: number; time: number; creative: boolean; edits: Save['edits']; counts: [number, number][] }
 type Msg = Record<string, any>;
 const params = new URLSearchParams(location.search);
 const backupKey = (code: string) => `cairnwild-room-${code}`;

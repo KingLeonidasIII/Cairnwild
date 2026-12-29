@@ -374,8 +374,15 @@ if (room) {
     } else if (msg.t === 'inv') hud.restore({ ...hud.state(), counts: msg.counts });
     else if (msg.t === 'hurt') combat.hurt(msg);
     else if (msg.t === 'dealt') ambience.effect('hit');
-    else company!.on(msg);
+    else if (msg.t === 'mode') hud.restore({ ...hud.state(), creative: msg.creative });
+    else {
+      // only the host gets the mode button
+      if (msg.t === 'players') document.getElementById('mode')!.hidden = msg.list[0]?.[0] !== room.welcome.id;
+      company!.on(msg);
+    }
   });
+  // runs after the menu has flipped its own mode
+  document.getElementById('mode')!.addEventListener('click', () => room.send({ t: 'mode', creative: hud.creative }));
   document.getElementById('craft')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (b) room.send({ t: 'craft', i: Number(b.dataset.r) });

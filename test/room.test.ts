@@ -31,3 +31,12 @@ test('players get different looks, and hits need reach', () => {
   room.handle(a, { t: 'hit', target: b.id });
   assert.equal(got.find((m) => m.t === 'hurt').amount, 1);
 });
+test('only the host can switch the room to creative', () => {
+  const room = createRoom('ABCDE', 1, null);
+  const seen: any[] = [];
+  const host = room.join('host', (m) => seen.push(m))!, guest = room.join('guest', () => {})!;
+  room.handle(guest, { t: 'mode', creative: false });
+  assert.ok(!seen.some((m) => m.t === 'mode'));
+  room.handle(host, { t: 'mode', creative: false });
+  assert.equal(seen.find((m) => m.t === 'mode').creative, false);
+});

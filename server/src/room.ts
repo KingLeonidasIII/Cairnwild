@@ -14,7 +14,7 @@ const clean = (v: unknown, max: number) => String(v ?? '').replace(/[\x00-\x1f]/
 export function createRoom(code: string, seed: number, save: Save | null, now = Date.now) {
   const world = createWorld(seed);
   if (save) world.load(save.edits);
-  const creative = save?.inventory.creative ?? true;
+  let creative = save?.inventory.creative ?? true;
   const started = now() - (save?.time ?? 0.1) * DAY_SECONDS * 1000;
   const members = new Set<Member>();
   let nextId = 1;
@@ -114,6 +114,12 @@ export function createRoom(code: string, seed: number, save: Save | null, now = 
       const r = RECIPES[msg.i as number];
       if (r && !creative) craft(me.counts, r);
       me.send({ t: 'inv', counts: [...me.counts] });
+    } else if (msg.t === 'mode') {
+      // whoever has been in the room longest is the host
+      if (me !== members.values().next().value || typeof msg.creative !== 'boolean') return;
+      creative = msg.creative;
+      all({ t: 'mode', creative });
+      all({ t: 'chat', name: 'Cairnwild', text: `The room is now in ${creative ? 'Creative' : 'Survival'} mode` });
     } else if (msg.t === 'arm') {
       const weapon = msg.weapon as number;
       if (!Number.isInteger(weapon) || !WEAPONS[weapon]) return;
