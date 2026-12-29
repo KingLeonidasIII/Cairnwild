@@ -109,7 +109,11 @@ float sunlight(vec3 n) {
 void main() {
   if (vWorld.y < uClipY) discard;
   vec4 tex = texture2D(map, vUv);
+#ifdef SOLID
+  if (tex.a < 0.4) discard;
+#else
   if (tex.a < 0.1) discard;
+#endif
   vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   vec3 toEye = cameraPosition - vWorld;
   float dist = length(toEye);
@@ -185,6 +189,10 @@ void main() {
     float keep = clamp(fresnel * 1.2 + 0.18 + smoothstep(uFar * 0.5, uFar, dist), 0.0, 1.0);
     gl_FragColor = vec4(mix(behind, gl_FragColor.rgb, keep), 1.0);
   }
+#ifdef SOLID
+  // anything below 1 here would let the white web page shine through leaves and grass
+  gl_FragColor.a = 1.0;
+#endif
 }`;
 
 export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene, map: THREE.Texture, far: number) {
@@ -207,7 +215,7 @@ export function createLighting(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     uTime: { value: 0 }, uMirror: { value: 0 }, uScene: { value: null as unknown as THREE.Texture }, uUnder: { value: 0 }, uNight: { value: 0 }, uFar: { value: far }, uClipY: { value: -1000 },
   };
   const material = (options: object) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: TERRAIN, ...options });
-  const solid = material({});
+  const solid = material({ defines: { SOLID: 1 } });
   const clear = material({ transparent: true, depthWrite: false });
   const caster = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, side: THREE.DoubleSide,
     fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { if (texture2D(map, vUv).a < 0.5) discard; gl_FragColor = vec4(1.0); }' });

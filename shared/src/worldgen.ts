@@ -92,7 +92,14 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
     if (!onlyAir || !data[index(x, y, z)]) data[index(x, y, z)] = block;
   };
 
+  // ground heights two blocks beyond the chunk, to keep caves from cutting into nearby lakes
+  const R = 2, W = CHUNK + R * 2, heights = new Int16Array(W * W);
+  for (let x = 0; x < W; x++) for (let z = 0; z < W; z++)
+    heights[x + W * z] = column(seed, cx * CHUNK + x - R, cz * CHUNK + z - R).h;
+
   for (let x = 0; x < CHUNK; x++) for (let z = 0; z < CHUNK; z++) {
+    let lowest = HEIGHT;
+    for (let a = 0; a <= R * 2; a++) for (let c = 0; c <= R * 2; c++) lowest = Math.min(lowest, heights[x + a + W * (z + c)]);
     const wx = cx * CHUNK + x, wz = cz * CHUNK + z;
     const { h, region } = column(seed, wx, wz);
     const biome = BIOMES[region];
@@ -113,7 +120,8 @@ export function generateChunk(seed: number, cx: number, cz: number): Uint8Array 
         else if (y < 45 && o > 0.97 && o < 0.985) block = 'copper vein';
       }
       // winding tunnels plus big caverns, both kept away from lake beds
-      const roof = !shore || y < h - 4;
+      // next to water, everything from just under its bed up to its surface stays solid
+      const roof = (!shore || y < h - 4) && (lowest >= SEA || y > SEA || y < lowest - 3);
       const cave = y > 0 && roof && ((Math.abs(noise(wx / 18, y / 12, wz / 18, seed + 8) - 0.5) < 0.07
         && Math.abs(noise(wx / 18, y / 12, wz / 18, seed + 9) - 0.5) < 0.07)
         || (y < h - 7 && noise(wx / 27, y / 14, wz / 27, seed + 13) > 1 - biome.cavern * 0.8));

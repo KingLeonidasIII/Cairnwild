@@ -30,3 +30,17 @@ test('snow never borders hot biomes and biome borders have no cliffs', () => {
     }
   }
 });
+test('lakes are never cut open into standing walls of water', () => {
+  const water = blockId('water');
+  let checked = 0;
+  for (let cx = -24; cx <= 24; cx += 2) for (let cz = -24; cz <= 24; cz += 2) {
+    const data = generateChunk(1234, cx, cz);
+    const at = (x: number, y: number, z: number) => data[x + 16 * (z + 16 * y)];
+    for (let y = 1; y <= 34; y++) for (let x = 1; x < 15; x++) for (let z = 1; z < 15; z++) {
+      if (at(x, y, z) !== water) continue;
+      checked++;
+      for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) assert.notEqual(at(x + a, y, z + c), 0, `open side at chunk ${cx},${cz}`);
+    }
+  }
+  assert.ok(checked > 1000);
+});
