@@ -7,13 +7,14 @@ import { createLighting } from './engine/lighting.ts';
 import { createPhysics } from '../../shared/src/physics.ts';
 import { FAR, createFarTerrain } from './engine/far.ts';
 import { applyPack } from './engine/pack.ts';
+import { createCombat } from './game/combat.ts';
 import { createBuilder } from './engine/builder.ts';
 import { createHud } from './ui/hud.ts';
 import { BLOCKS, isOpaqueCube } from '../../shared/src/blocks.ts';
 import { MOODS, createAmbience } from './audio/ambience.ts';
 import { CHUNK, HEIGHT, column } from '../../shared/src/worldgen.ts';
 
-import { DAY_SECONDS, MAX_HEALTH, fallDamage, type Save } from '../../shared/src/rules.ts';
+import { DAY_SECONDS, MAX_HEALTH, daylight, fallDamage, type Save } from '../../shared/src/rules.ts';
 import { connect, createCompany, roomMenu } from './net/remote.ts';
 import { readSave, saveMenu, writeSave } from './storage/saves.ts';
 
@@ -293,7 +294,7 @@ addEventListener('wheel', (e) => { if (running && !hud.open) hud.select(hud.sele
 addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('mousedown', (e) => {
   if (!document.pointerLockElement) return;
-  if (e.button === 0) breakBlock();
+  if (e.button === 0 && !combat.attack()) breakBlock();
   if (e.button === 2) placeBlock();
 });
 document.getElementById('break')!.addEventListener('pointerdown', breakBlock);
@@ -361,8 +362,9 @@ const current = (): Save => ({
 });
 const autosave = () => { if (canSave) writeSave(current()).catch(() => {}); };
 roomMenu(menu);
+let company: ReturnType<typeof createCompany> | null = null;
 if (room) {
-  const company = createCompany(scene, room.send, room.welcome.code);
+  company = createCompany(scene, room.send, room.welcome.code);
   room.listen((msg) => {
     if (msg.t === 'set') {
       world.set(msg.x, msg.y, msg.z, msg.id);
@@ -370,7 +372,9 @@ if (room) {
     } else if (msg.t === 'fall') {
       drop(msg.x, msg.from, msg.to, msg.z, msg.id);
     } else if (msg.t === 'inv') hud.restore({ ...hud.state(), counts: msg.counts });
-    else company(msg);
+    else if (msg.t === 'hurt') combat.hurt(msg);
+    else if (msg.t === 'dealt') ambience.effect('hit');
+    else company!.on(msg);
   });
   document.getElementById('craft')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
@@ -398,6 +402,7 @@ function updateHealth(dt: number) {
   rest += dt;
   if (health < MAX_HEALTH && rest > 6) { health++; rest = 4; }
   if (health <= 0) {
+    room?.send({ t: 'died' });
     Object.assign(player, world.spawn(), { vy: 0 });
     while (collides(world.get, player.x, player.y, player.z)) player.y++;
     peak = player.y;
@@ -411,6 +416,15 @@ const coords = document.createElement('div');
 coords.id = 'coords';
 coords.style.cssText = 'position:fixed;top:calc(12px + env(safe-area-inset-top));left:112px;padding:8px 14px;border-radius:14px;background:#111b1ee0;color:#f6ecd2;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none';
 document.body.append(coords);
+const combat = createCombat({
+  camera, scene, player, get: world.get, send: room?.send, play: ambience.effect,
+  aim: (reach) => {
+    const dir = camera.getWorldDirection(new THREE.Vector3()), block = target();
+    const wall = block ? camera.position.distanceTo(new THREE.Vector3(...block.cell).addScalar(0.5)) : Infinity;
+    return company?.aim(camera.position, dir, reach, wall) ?? null;
+  },
+  damage: (amount) => { health = Math.min(MAX_HEALTH, health - amount); if (amount > 0) rest = 0; },
+});
 let last = performance.now();
 renderer.setAnimationLoop((now: number) => {
   const dt = Math.max(0, Math.min((now - last) / 1000, 0.05));
@@ -435,6 +449,8 @@ renderer.setAnimationLoop((now: number) => {
   }
   coords.hidden = !running;
   coords.textContent = 'X ' + (Math.floor(player.x) - Math.floor(origin.x)) + '   Z ' + (Math.floor(player.z) - Math.floor(origin.z));
+  combat.tick(dt, running && !hud.open, touch);
+  company?.tick(dt, camera, Math.max(0.2, daylight(time)));
   animateFalls(dt);
   stream(player.x, player.z);
   distant.update(player, drawn, builder);
@@ -443,7 +459,7 @@ renderer.setAnimationLoop((now: number) => {
   const aim = running ? target() : null;
   outline.visible = !!aim;
   if (aim) outline.position.set(aim.cell[0] + 0.5, aim.cell[1] + 0.5, aim.cell[2] + 0.5);
-  hearts.textContent = hud.creative || !running ? '' : '◆'.repeat(Math.ceil(health / 2)) + '◇'.repeat(10 - Math.ceil(health / 2));
+  hearts.textContent = (hud.creative && !room) || !running ? '' : '◆'.repeat(Math.max(0, Math.ceil(health / 2))) + '◇'.repeat(10 - Math.max(0, Math.ceil(health / 2)));
   const eye = world.get(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z));
   const { region } = column(seed, Math.floor(player.x), Math.floor(player.z));
   const under = BLOCKS[eye].shape === 'liquid';

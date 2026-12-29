@@ -18,3 +18,16 @@ test('the server applies changes in reach and refuses the rest', () => {
   assert.equal(room.get(40, 81, 0), 0);
   assert.equal(room.get(3, 81, 0), 0);
 });
+test('players get different looks, and hits need reach', () => {
+  const room = createRoom('ABCDE', 1, null);
+  const got: any[] = [];
+  const a = room.join('a', () => {})!, b = room.join('b', (m) => got.push(m))!;
+  assert.notEqual(a.look, b.look);
+  room.handle(a, { t: 'move', p: [0.5, 80, 0.5, 0] });
+  room.handle(b, { t: 'move', p: [20, 80, 0.5, 0] });
+  room.handle(a, { t: 'hit', target: b.id });
+  assert.ok(!got.some((m) => m.t === 'hurt'));
+  room.handle(b, { t: 'move', p: [2.5, 80, 0.5, 0] });
+  room.handle(a, { t: 'hit', target: b.id });
+  assert.equal(got.find((m) => m.t === 'hurt').amount, 1);
+});

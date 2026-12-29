@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAvatar, weaponModel } from './avatar.ts';
 import type { Save } from '../../../shared/src/rules.ts';
 
 export interface Welcome { code: string; seed: number; time: number; creative: boolean; edits: Save['edits']; counts: [number, number][] }
@@ -78,9 +79,11 @@ export function connect(saved: Save | null, cover: (text: string) => void) {
   });
 }
 
-/** Other players and the chat box. */
+/** Other players, their name tags, and the chat box. */
 export function createCompany(scene: THREE.Scene, send: (m: object) => void, code: string) {
-  const bodies = new Map<number, THREE.Group>();
+  type Other = ReturnType<typeof createAvatar> & { tag: THREE.Sprite; goal: THREE.Vector3; yaw: number; swing: number; walk: number };
+  const others = new Map<number, Other>();
+  const looks = new Map<number, [look: number, weapon: number]>();
   const names = new Map<number, string>();
   const panel = document.createElement('div');
   panel.style.cssText = 'position:fixed;top:56px;left:12px;width:260px;color:#fff;text-shadow:0 1px 2px #000;font-size:14px';
@@ -95,30 +98,39 @@ export function createCompany(scene: THREE.Scene, send: (m: object) => void, cod
     input.blur();
   });
 
-  function body(id: number) {
-    let group = bodies.get(id);
-    if (group) return group;
-    group = new THREE.Group();
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.7, 0.4), new THREE.MeshBasicMaterial({ color: `hsl(${(id * 67) % 360}, 55%, 55%)` }));
-    box.position.y = 0.85;
+  function nameTag(name: string) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
-    canvas.height = 48;
+    canvas.height = 56;
     const ctx = canvas.getContext('2d')!;
-    ctx.font = '28px system-ui';
+    ctx.fillStyle = '#111b1ecc';
+    ctx.fillRect(0, 0, 256, 56);
+    ctx.font = 'bold 30px system-ui';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#fff';
-    ctx.fillText(names.get(id) ?? '', 128, 34);
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) }));
-    label.position.y = 2.1;
-    label.scale.set(2.4, 0.45, 1);
-    group.add(box, label);
-    scene.add(group);
-    bodies.set(id, group);
-    return group;
+    ctx.fillStyle = '#f6ecd2';
+    ctx.fillText(name, 128, 39, 240);
+    // no depth test: the tag shows through blocks, and perspective shrinks it with distance
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), depthTest: false, transparent: true }));
+    tag.scale.set(1.5, 0.33, 1);
+    tag.renderOrder = 20;
+    tag.layers.set(1);
+    return tag;
+  }
+  function other(id: number): Other | undefined {
+    let p = others.get(id);
+    const look = looks.get(id);
+    if (p || !look) return p;
+    const avatar = createAvatar(look[0]), tag = nameTag(names.get(id) ?? '');
+    tag.position.y = 2.4;
+    avatar.root.add(tag);
+    avatar.held.add(weaponModel(look[1]));
+    scene.add(avatar.root);
+    p = Object.assign(avatar, { tag, goal: new THREE.Vector3(), yaw: 0, swing: 1, walk: 0 });
+    others.set(id, p);
+    return p;
   }
 
-  return (msg: Msg) => {
+  function on(msg: Msg) {
     if (msg.t === 'chat') {
       const line = document.createElement('p');
       line.style.margin = '2px 0';
@@ -127,14 +139,56 @@ export function createCompany(scene: THREE.Scene, send: (m: object) => void, cod
       while (log.children.length > 6) log.firstChild!.remove();
     } else if (msg.t === 'players') {
       names.clear();
-      for (const [id, name] of msg.list) names.set(id, name);
+      looks.clear();
+      for (const [id, name, look, weapon] of msg.list) { names.set(id, name); looks.set(id, [look, weapon]); }
       count.textContent = `${names.size}/8`;
-      for (const [id, group] of bodies) if (!names.has(id)) { scene.remove(group); bodies.delete(id); }
+      for (const [id, p] of others) if (!names.has(id)) { scene.remove(p.root); others.delete(id); }
     } else if (msg.t === 'moved') {
+      const fresh = !others.has(msg.id), p = other(msg.id);
+      if (!p) return;
       const [x, y, z, yaw] = msg.p;
-      const group = body(msg.id);
-      group.position.set(x, y, z);
-      group.rotation.y = yaw;
+      p.goal.set(x, y, z);
+      p.yaw = yaw;
+      if (fresh) p.root.position.copy(p.goal);
+    } else if (msg.t === 'arm') {
+      const p = other(msg.id), look = looks.get(msg.id);
+      if (look) look[1] = msg.weapon;
+      if (!p) return;
+      p.held.clear();
+      p.held.add(weaponModel(msg.weapon));
+      if (msg.swing) p.swing = 0;
     }
-  };
+  }
+  function tick(dt: number, camera: THREE.Camera, brightness: number) {
+    for (const p of others.values()) {
+      const moved = p.root.position.distanceTo(p.goal);
+      p.root.position.lerp(p.goal, Math.min(1, dt * 14));
+      p.root.rotation.y = p.yaw;
+      p.walk += Math.min(moved, 0.3) * 9;
+      const stride = moved > 0.02 ? Math.sin(p.walk) * 0.7 : 0;
+      p.swing = Math.min(1, p.swing + dt / 0.35);
+      p.leftLeg.rotation.x = stride;
+      p.rightLeg.rotation.x = -stride;
+      p.leftArm.rotation.x = -stride;
+      p.rightArm.rotation.x = stride * 0.6 + Math.sin(p.swing * Math.PI) * 2.2;
+      p.tag.visible = camera.position.distanceTo(p.root.position) < 48;
+      p.root.traverse((part) => {
+        const materials = (part as THREE.Mesh).material;
+        if (Array.isArray(materials)) for (const m of materials as THREE.MeshBasicMaterial[]) m.color.copy(m.userData.base).multiplyScalar(brightness);
+      });
+    }
+  }
+  /** The nearest player the view ray passes through, unless a block is in the way. */
+  function aim(from: THREE.Vector3, dir: THREE.Vector3, reach: number, blocked: number): number | null {
+    const ray = new THREE.Ray(from, dir), hit = new THREE.Vector3();
+    let best = Math.min(reach, blocked), found: number | null = null;
+    for (const [id, p] of others) {
+      const { x, y, z } = p.root.position;
+      if (!ray.intersectBox(new THREE.Box3(new THREE.Vector3(x - 0.45, y, z - 0.45), new THREE.Vector3(x + 0.45, y + 1.9, z + 0.45)), hit)) continue;
+      const d = hit.distanceTo(from);
+      if (d < best) { best = d; found = id; }
+    }
+    return found;
+  }
+  return { on, tick, aim };
 }

@@ -109,6 +109,13 @@ export function createAmbience(get: (x: number, y: number, z: number) => number)
     for (let i = 0; i < 5; i++) tone(300 + Math.random() * 500, 1200, 0.07, volume * 0.15, 0.1 + Math.random() * 0.4);
   };
 
+  function effect(kind: 'swing' | 'hit' | 'hurt' | 'drink') {
+    if (!audio) return;
+    if (kind === 'swing') burst(1500, 1.5, 0.16, 0.3);
+    if (kind === 'hit') { burst(900, 1, 0.1, 0.8); tone(220, 70, 0.16, 0.6); }
+    if (kind === 'hurt') { tone(330, 130, 0.28, 0.5); burst(400, 1, 0.14, 0.5); }
+    if (kind === 'drink') for (let i = 0; i < 4; i++) tone(350 + i * 60, 700 + i * 80, 0.09, 0.2, i * 0.12);
+  }
   /** Listens to what the player is doing: steps, landings, splashes and swimming. */
   function movement(p: Listener, running: boolean) {
     const cell = (dy: number) => BLOCKS[get(Math.floor(p.x), Math.floor(p.y + dy), Math.floor(p.z))];
@@ -187,5 +194,5 @@ export function createAmbience(get: (x: number, y: number, z: number) => number)
   });
   label();
   document.getElementById('menu')?.append(button);
-  return { start, update, play };
+  return { start, update, play, effect };
 }
